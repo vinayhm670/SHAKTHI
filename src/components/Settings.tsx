@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { User, Phone, Shield, CheckCircle, Trash2, Edit2, Plus, Key, Bell, Check, AlertCircle, RefreshCw } from 'lucide-react';
 import { Contact, UserProfile, ConfigStatus } from '../types';
 import { playClickSound } from '../utils/audio';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsProps {
   userProfile: UserProfile;
@@ -159,6 +160,8 @@ export const Settings: React.FC<SettingsProps> = ({
           </p>
         </div>
       </div>
+
+      <PWAInstallButton variant="card" />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Trusted Contacts Management */}

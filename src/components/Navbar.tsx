@@ -1,6 +1,7 @@
 import React from 'react';
 import { Shield, Home, Navigation, Watch, Settings as SettingsIcon, AlertCircle } from 'lucide-react';
 import { playClickSound } from '../utils/audio';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavbarProps {
   activeTab: 'home' | 'safewalk' | 'smartwatch' | 'settings' | 'tracking';
@@ -82,8 +83,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               })}
             </nav>
 
-            {/* Emergency 112 quick action */}
-            <div className="flex items-center">
+            {/* Install App & Emergency 112 quick actions */}
+            <div className="flex items-center space-x-2">
+              <PWAInstallButton variant="header" />
               <a
                 href="tel:112"
                 onClick={() => playClickSound()}
