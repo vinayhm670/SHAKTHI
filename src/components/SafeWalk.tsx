@@ -1,0 +1,335 @@
+import React, { useState, useEffect } from 'react';
+import { Navigation, MapPin, CheckCircle, AlertTriangle, ShieldCheck, Play } from 'lucide-react';
+import { SafeWalkSession, Contact } from '../types';
+import { SafetyMap } from './SafetyMap';
+import { playClickSound, playEmergencyAlarm, stopEmergencyAlarm } from '../utils/audio';
+import { formatCountdown, getRemainingSeconds } from '../utils/safewalk';
+import confetti from 'canvas-confetti';
+
+interface SafeWalkProps {
+  contacts: Contact[];
+  activeSession: SafeWalkSession | null;
+  setActiveSession: (session: SafeWalkSession | null) => void;
+  onRefreshData?: () => void;
+}
+
+export const SafeWalk: React.FC<SafeWalkProps> = ({
+  contacts,
+  activeSession,
+  setActiveSession,
+  onRefreshData
+}) => {
+  const [destination, setDestination] = useState('');
+  const [durationMinutes, setDurationMinutes] = useState(30);
+  const [timeLeftSeconds, setTimeLeftSeconds] = useState(0);
+  const [coords, setCoords] = useState<{ lat: number; lng: number }>({ lat: 12.9716, lng: 77.5946 });
+  const [isOverdueModalOpen, setIsOverdueModalOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  // Sync remaining seconds whenever activeSession changes
+  useEffect(() => {
+    if (activeSession && activeSession.status === 'active') {
+      setTimeLeftSeconds(getRemainingSeconds(activeSession.expectedArrivalTime));
+    } else {
+      setTimeLeftSeconds(0);
+    }
+  }, [activeSession]);
+
+  // Get current GPS
+  useEffect(() => {
+    if ('geolocation' in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+        (err) => console.warn(err),
+        { enableHighAccuracy: true }
+      );
+    }
+  }, []);
+
+  // Countdown timer effect
+  useEffect(() => {
+    let interval: number;
+    if (activeSession && activeSession.status === 'active') {
+      interval = window.setInterval(() => {
+        const remaining = getRemainingSeconds(activeSession.expectedArrivalTime);
+        setTimeLeftSeconds(remaining);
+        if (remaining <= 0) {
+          clearInterval(interval);
+          handleOverdueTrigger();
+        }
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [activeSession]);
+
+  const handleOverdueTrigger = async () => {
+    try {
+      await fetch('/api/safe-walk/check-overdue', { method: 'POST' });
+      setIsOverdueModalOpen(true);
+      playEmergencyAlarm();
+      onRefreshData?.();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const startSafeWalk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!destination.trim()) return;
+    playClickSound();
+    setLoading(true);
+
+    try {
+      const res = await fetch('/api/safe-walk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          destination,
+          durationMinutes,
+          latitude: coords.lat,
+          longitude: coords.lng
+        })
+      });
+      const session = await res.json();
+      setActiveSession(session);
+      setTimeLeftSeconds(durationMinutes * 60);
+      confetti({ particleCount: 45, spread: 55, origin: { y: 0.6 } });
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const completeSafeWalk = async () => {
+    if (!activeSession) return;
+    playClickSound();
+    try {
+      await fetch(`/api/safe-walk/${activeSession.id}/complete`, { method: 'POST' });
+      setActiveSession(null);
+      stopEmergencyAlarm();
+      setIsOverdueModalOpen(false);
+      confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+      onRefreshData?.();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const cancelSafeWalk = async () => {
+    if (!activeSession) return;
+    playClickSound();
+    try {
+      await fetch(`/api/safe-walk/${activeSession.id}/cancel`, { method: 'POST' });
+      setActiveSession(null);
+      stopEmergencyAlarm();
+      setIsOverdueModalOpen(false);
+      onRefreshData?.();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const verifiedContactsCount = contacts.filter((c) => c.verified).length;
+
+  return (
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 sm:space-y-8 pb-24 md:pb-12">
+      {/* Header */}
+      <div className="bg-white rounded-2xl p-4 sm:p-6 shadow-xs border border-[#DCE7F2] flex flex-col md:flex-row justify-between items-start md:items-center gap-3">
+        <div>
+          <span className="text-xs sm:text-sm font-semibold text-[#1769AA] bg-[#EAF4FF] px-3 py-1 rounded-full">
+            Safe Walk Escort
+          </span>
+          <h1 className="text-xl sm:text-2xl font-bold text-[#123B63] mt-1.5">Journey Safety & Countdown</h1>
+          <p className="text-xs sm:text-sm text-[#718096]">
+            Set your expected destination and arrival time. If overdue, trusted contacts are automatically alerted.
+          </p>
+        </div>
+      </div>
+
+      {activeSession ? (
+        /* Active Journey View */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-6 bg-white rounded-3xl p-6 sm:p-8 shadow-md border border-[#DCE7F2] space-y-5 text-center">
+            <div className="w-14 h-14 sm:w-16 sm:h-16 bg-[#EAF4FF] text-[#1769AA] rounded-2xl flex items-center justify-center mx-auto">
+              <Navigation className="w-7 h-7 sm:w-8 sm:h-8 animate-pulse" />
+            </div>
+
+            <div>
+              <span className="bg-emerald-100 text-emerald-700 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+                Journey In Progress
+              </span>
+              <h2 className="text-xl sm:text-2xl font-bold text-[#123B63] mt-2">
+                Heading to: {activeSession.destination}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#718096] mt-1">
+                Expected arrival by{' '}
+                {new Date(activeSession.expectedArrivalTime).toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit'
+                })}
+              </p>
+            </div>
+
+            {/* Countdown Clock */}
+            <div className="bg-[#F5F9FF] p-5 sm:p-6 rounded-2xl border border-[#DCE7F2] max-w-sm mx-auto">
+              <p className="text-xs uppercase tracking-wider font-bold text-[#718096]">Time Remaining</p>
+              <p
+                className={`text-4xl sm:text-5xl font-black mt-2 ${
+                  timeLeftSeconds < 300 ? 'text-[#E53945] animate-pulse' : 'text-[#123B63]'
+                }`}
+              >
+                {formatCountdown(timeLeftSeconds)}
+              </p>
+            </div>
+
+            <div className="space-y-3 pt-1">
+              <button
+                type="button"
+                onClick={completeSafeWalk}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 sm:py-4 rounded-xl shadow-md transition-all flex items-center justify-center space-x-2 text-sm sm:text-base"
+              >
+                <CheckCircle className="w-5 h-5" />
+                <span>I HAVE REACHED SAFELY</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={cancelSafeWalk}
+                className="w-full bg-white border border-[#DCE7F2] text-[#718096] hover:bg-[#F5F9FF] font-semibold py-3 rounded-xl transition-all text-sm"
+              >
+                Cancel Safe Walk Journey
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 bg-white rounded-3xl p-4 sm:p-6 shadow-md border border-[#DCE7F2] space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="font-bold text-[#123B63]">Journey Live Route</h3>
+              <span className="text-xs text-[#718096]">{verifiedContactsCount} contacts monitoring</span>
+            </div>
+            <div className="w-full h-64 sm:h-80 rounded-xl overflow-hidden">
+              <SafetyMap latitude={coords.lat} longitude={coords.lng} />
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Create New Safe Walk Journey Form */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-6 bg-white rounded-3xl p-5 sm:p-8 shadow-md border border-[#DCE7F2] space-y-5">
+            <h2 className="text-lg sm:text-xl font-bold text-[#123B63]">Start New Safe Walk</h2>
+
+            <form onSubmit={startSafeWalk} className="space-y-4 sm:space-y-5">
+              <div className="space-y-1.5">
+                <label htmlFor="safewalk-dest" className="text-sm font-semibold text-[#123B63]">
+                  Destination Name or Address
+                </label>
+                <div className="relative">
+                  <MapPin className="absolute left-3.5 top-3.5 w-5 h-5 text-[#718096]" />
+                  <input
+                    id="safewalk-dest"
+                    type="text"
+                    required
+                    value={destination}
+                    onChange={(e) => setDestination(e.target.value)}
+                    placeholder="e.g. Home, Office, MG Road Station"
+                    className="w-full pl-11 pr-4 py-3 rounded-xl border border-[#DCE7F2] focus:outline-none focus:ring-2 focus:ring-[#1769AA] text-sm text-[#123B63]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-sm font-semibold text-[#123B63]">Expected Journey Duration</label>
+                <div className="grid grid-cols-4 gap-2">
+                  {[1, 15, 30, 45, 60, 90, 120].map((mins) => (
+                    <button
+                      type="button"
+                      key={mins}
+                      onClick={() => {
+                        playClickSound();
+                        setDurationMinutes(mins);
+                      }}
+                      className={`py-2 rounded-xl text-xs sm:text-sm font-bold border transition-all ${
+                        durationMinutes === mins
+                          ? 'bg-[#1769AA] text-white border-[#1769AA] shadow-sm'
+                          : 'bg-[#F5F9FF] text-[#123B63] border-[#DCE7F2] hover:bg-[#EAF4FF]'
+                      }`}
+                    >
+                      {mins === 1
+                        ? '1 min'
+                        : mins >= 60
+                        ? `${mins / 60} hr${mins > 60 ? 's' : ''}`
+                        : `${mins} mins`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-[#F5F9FF] p-3.5 sm:p-4 rounded-xl border border-[#DCE7F2] space-y-1.5">
+                <div className="flex items-center space-x-2 text-xs font-bold text-[#1769AA]">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Automatic Escalation Guard</span>
+                </div>
+                <p className="text-xs text-[#718096]">
+                  If you do not confirm arrival before the timer ends, SHAKTI will automatically notify your{' '}
+                  {verifiedContactsCount} verified trusted contacts with your live location.
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-[#1769AA] hover:bg-[#123B63] text-white font-bold py-3.5 sm:py-4 rounded-xl shadow-md transition-all flex items-center justify-center space-x-2 text-sm sm:text-base"
+              >
+                <Play className="w-5 h-5 fill-current" />
+                <span>START SAFE WALK</span>
+              </button>
+            </form>
+          </div>
+
+          <div className="lg:col-span-6 bg-white rounded-3xl p-4 sm:p-6 shadow-md border border-[#DCE7F2] space-y-4">
+            <h3 className="font-bold text-[#123B63]">Current Location & Radar</h3>
+            <div className="w-full h-64 sm:h-80 rounded-xl overflow-hidden">
+              <SafetyMap latitude={coords.lat} longitude={coords.lng} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Overdue Modal Dialog */}
+      {isOverdueModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl border-4 border-[#E53945] text-center space-y-5 shakti-red-lighting">
+            <div className="w-16 h-16 bg-[#E53945]/10 text-[#E53945] rounded-full flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-9 h-9 animate-pulse" />
+            </div>
+            <div>
+              <span className="bg-[#E53945] text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+                Safe Walk Overdue Alert!
+              </span>
+              <h2 className="text-xl sm:text-2xl font-bold text-[#123B63] mt-2">Journey Overdue</h2>
+              <p className="text-xs sm:text-sm text-[#718096] mt-1">
+                You did not confirm arrival before the expected time. Trusted contacts have been alerted with your location.
+              </p>
+            </div>
+            <div className="flex space-x-3">
+              <button
+                type="button"
+                onClick={completeSafeWalk}
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md text-sm"
+              >
+                I AM SAFE
+              </button>
+              <a
+                href="tel:112"
+                className="flex-1 bg-[#E53945] hover:bg-[#d32f2f] text-white font-bold py-3 rounded-xl shadow-md text-sm flex items-center justify-center space-x-1"
+              >
+                <span>CALL 112</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,422 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  ShieldAlert,
+  MapPin,
+  CheckCircle,
+  AlertTriangle,
+  PhoneCall,
+  Check,
+  ArrowRight,
+  Navigation
+} from 'lucide-react';
+import { Contact, EmergencyIncident, UserProfile } from '../types';
+import { playEmergencyAlarm, stopEmergencyAlarm, playClickSound } from '../utils/audio';
+import { SafetyMap } from './SafetyMap';
+
+interface DashboardProps {
+  userProfile: UserProfile;
+  contacts: Contact[];
+  activeIncident: EmergencyIncident | null;
+  setActiveIncident: (incident: EmergencyIncident | null) => void;
+  onRefreshData: () => void;
+  onOpenLiveMap: (token: string) => void;
+}
+
+export const Dashboard: React.FC<DashboardProps> = ({
+  userProfile,
+  contacts,
+  activeIncident,
+  setActiveIncident,
+  onRefreshData,
+  onOpenLiveMap
+}) => {
+  const [coords, setCoords] = useState<{ lat: number; lng: number; accuracy: number }>({
+    lat: 12.9716,
+    lng: 77.5946,
+    accuracy: 12
+  });
+  const [gpsStatus, setGpsStatus] = useState<'acquiring' | 'live' | 'error'>('acquiring');
+  const [trackingLink, setTrackingLink] = useState<string>('');
+  const [copied, setCopied] = useState(false);
+  const [loadingSos, setLoadingSos] = useState(false);
+  const lastLocationPushRef = useRef<number>(0);
+
+  // Get real GPS location
+  useEffect(() => {
+    if ('geolocation' in navigator) {
+      const watchId = navigator.geolocation.watchPosition(
+        (position) => {
+          setCoords({
+            lat: position.coords.latitude,
+            lng: position.coords.longitude,
+            accuracy: position.coords.accuracy
+          });
+          setGpsStatus('live');
+        },
+        (error) => {
+          console.warn('Geolocation warning or permission denied:', error);
+          setGpsStatus('error');
+        },
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+      );
+      return () => navigator.geolocation.clearWatch(watchId);
+    } else {
+      setGpsStatus('error');
+    }
+  }, []);
+
+  // Push live GPS updates to backend while SOS incident is active
+  useEffect(() => {
+    if (!activeIncident || gpsStatus !== 'live') return;
+    const now = Date.now();
+    if (now - lastLocationPushRef.current < 4000) return;
+    lastLocationPushRef.current = now;
+
+    fetch(`/api/sos/${activeIncident.id}/location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        latitude: coords.lat,
+        longitude: coords.lng,
+        accuracy: coords.accuracy
+      })
+    }).catch(() => {});
+  }, [activeIncident?.id, coords.lat, coords.lng, coords.accuracy, gpsStatus]);
+
+  // Instant SOS Trigger on touch/click
+  const triggerRealSos = async () => {
+    playClickSound();
+    playEmergencyAlarm();
+    setLoadingSos(true);
+
+    try {
+      const res = await fetch('/api/sos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          latitude: coords.lat,
+          longitude: coords.lng,
+          accuracy: coords.accuracy,
+          source: 'Dashboard 3D SOS Button'
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setActiveIncident(data.incident);
+        setTrackingLink(data.trackingLink);
+      }
+    } catch (err) {
+      console.error('Failed to trigger SOS:', err);
+    } finally {
+      setLoadingSos(false);
+    }
+  };
+
+  const resolveIncident = async () => {
+    if (!activeIncident) return;
+    playClickSound();
+    try {
+      await fetch(`/api/sos/${activeIncident.id}/resolve`, { method: 'POST' });
+      stopEmergencyAlarm();
+      setActiveIncident(null);
+      setTrackingLink('');
+      onRefreshData();
+    } catch (err) {
+      console.error('Error resolving incident:', err);
+    }
+  };
+
+  const verifiedContactsCount = contacts.filter((c) => c.verified).length;
+  const resolvedTrackingUrl = activeIncident
+    ? trackingLink || `${window.location.origin}/track/${activeIncident.trackingToken}`
+    : '';
+
+  return (
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6 pb-24 md:pb-12 transition-all duration-300">
+      {/* DIRECTLY SEE 3D SOS ON TOP (FITS MOBILE & DESKTOP ABOVE THE FOLD) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+        <div
+          className={`lg:col-span-12 rounded-3xl p-5 sm:p-10 border flex flex-col items-center justify-center text-center relative overflow-hidden transition-all duration-500 ${
+            activeIncident
+              ? 'bg-gradient-to-br from-red-600 via-[#E53945] to-red-900 text-white border-red-200/80 shakti-red-lighting'
+              : 'bg-white border-[#DCE7F2] shadow-[0_14px_34px_rgba(18,59,99,0.08)]'
+          }`}
+        >
+          {/* Ambient Simple Red Lighting Glow Layer */}
+          <div
+            className={`absolute inset-0 pointer-events-none transition-opacity duration-500 ${
+              activeIncident ? 'opacity-100' : 'opacity-40'
+            }`}
+            style={{
+              background: activeIncident
+                ? 'radial-gradient(circle at 50% 35%, rgba(255, 110, 110, 0.38), rgba(185, 28, 28, 0.15) 55%, transparent 80%)'
+                : 'radial-gradient(circle at 50% 45%, rgba(229, 57, 69, 0.12), transparent 65%)'
+            }}
+          />
+
+          {activeIncident ? (
+            /* Active Emergency State Panel with Red Ambient Lighting */
+            <div className="z-10 w-full space-y-4 sm:space-y-6 text-white py-1 sm:py-2">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 bg-white/20 rounded-2xl flex items-center justify-center mx-auto text-white shadow-[0_10px_24px_rgba(0,0,0,0.25),inset_0_2px_4px_rgba(255,255,255,0.5)] border border-white/50">
+                <ShieldAlert className="w-9 h-9 sm:w-11 sm:h-11 animate-pulse" />
+              </div>
+
+              <div>
+                <span className="bg-white text-[#E53945] text-[11px] sm:text-xs font-black px-3.5 py-1 rounded-full uppercase tracking-wider shadow-md">
+                  EMERGENCY ALERT ACTIVE
+                </span>
+                <h2 className="text-2xl sm:text-4xl font-black mt-2.5 text-white tracking-tight drop-shadow-md">
+                  HELP IS ON THE WAY
+                </h2>
+                <p className="text-xs sm:text-sm text-red-100 mt-1 max-w-lg mx-auto">
+                  Notified {activeIncident.notifiedContactsCount} trusted contact(s) via SMS & WhatsApp with live GPS.
+                </p>
+              </div>
+
+              {/* Status breakdown grid */}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 max-w-md mx-auto text-left">
+                <div className="bg-black/25 backdrop-blur-md p-3 rounded-xl border border-white/25 shadow-inner">
+                  <p className="text-[11px] sm:text-xs text-red-200">SMS Delivery</p>
+                  <p className="text-xs sm:text-sm font-bold text-white flex items-center mt-0.5">
+                    <Check className="w-4 h-4 text-emerald-300 mr-1 shrink-0" />
+                    {activeIncident.smsStatus.toUpperCase()}
+                  </p>
+                </div>
+                <div className="bg-black/25 backdrop-blur-md p-3 rounded-xl border border-white/25 shadow-inner">
+                  <p className="text-[11px] sm:text-xs text-red-200">WhatsApp Delivery</p>
+                  <p className="text-xs sm:text-sm font-bold text-white flex items-center mt-0.5">
+                    <Check className="w-4 h-4 text-emerald-300 mr-1 shrink-0" />
+                    {activeIncident.whatsappStatus.toUpperCase()}
+                  </p>
+                </div>
+              </div>
+
+              {/* Shared Live Map Link + Clickable Direction Arrow */}
+              <div className="bg-black/30 backdrop-blur-md p-3.5 sm:p-4 rounded-2xl border border-white/35 max-w-xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.25)]">
+                <div className="text-left overflow-hidden flex-1 min-w-0">
+                  <p className="text-xs font-bold text-yellow-300 flex items-center space-x-1.5">
+                    <Navigation className="w-3.5 h-3.5 shrink-0" />
+                    <span>Live Map & Directions Link</span>
+                  </p>
+                  <p className="text-xs text-white/95 truncate mt-0.5">{resolvedTrackingUrl}</p>
+                </div>
+
+                <div className="flex items-center justify-end space-x-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(resolvedTrackingUrl);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2000);
+                    }}
+                    className="bg-white/95 text-[#123B63] px-3 py-2 rounded-xl text-xs font-bold hover:bg-white transition-colors shadow-sm"
+                  >
+                    {copied ? 'Copied!' : 'Copy'}
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Open live map and directions"
+                    title="Open live map with direction and live location"
+                    onClick={() => {
+                      playClickSound();
+                      onOpenLiveMap(activeIncident.trackingToken);
+                    }}
+                    className="inline-flex items-center space-x-1.5 bg-gradient-to-b from-[#1e88e5] to-[#123B63] hover:from-[#1769AA] hover:to-[#0d2b49] text-white px-3.5 py-2 rounded-xl text-xs font-black shadow-[0_4px_0_#0a2239,0_6px_14px_rgba(0,0,0,0.3)] active:translate-y-0.5 transition-all border border-white/30"
+                  >
+                    <span>Live Map</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Resolve / I Am Safe & Call 112 */}
+              <div className="pt-1 flex flex-col sm:flex-row justify-center gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={resolveIncident}
+                  className="bg-gradient-to-b from-emerald-500 to-emerald-700 hover:from-emerald-600 hover:to-emerald-800 text-white font-black px-5 py-3 rounded-xl shadow-[0_5px_0_#065f46,0_10px_20px_rgba(0,0,0,0.25)] active:translate-y-0.5 transition-all flex items-center justify-center space-x-2 text-sm border border-emerald-300/60"
+                >
+                  <CheckCircle className="w-5 h-5" />
+                  <span>I AM SAFE / RESOLVE</span>
+                </button>
+                <a
+                  href="tel:112"
+                  className="bg-white hover:bg-red-50 text-[#E53945] font-black px-5 py-3 rounded-xl shadow-[0_5px_0_#cbd5e1,0_10px_20px_rgba(0,0,0,0.2)] active:translate-y-0.5 transition-all flex items-center justify-center space-x-2 text-sm border border-white"
+                >
+                  <PhoneCall className="w-5 h-5 animate-pulse" />
+                  <span>CALL 112 NOW</span>
+                </a>
+              </div>
+            </div>
+          ) : (
+            /* Normal Dashboard State: Fits Comfortably Above-the-Fold on Mobile */
+            <div className="z-10 w-full space-y-3 sm:space-y-4 py-1 sm:py-2">
+              <div className="space-y-1">
+                <span className="text-[11px] sm:text-xs font-black text-[#E53945] bg-red-100 px-3 py-1 rounded-full uppercase tracking-wider">
+                  SHAKTI Instant Emergency System
+                </span>
+                <h1 className="text-xl sm:text-3xl font-extrabold text-[#123B63] mt-1.5">
+                  Emergency SOS Panic Button
+                </h1>
+                <p className="text-xs sm:text-sm text-[#718096] max-w-md mx-auto">
+                  Tap the 3D red button to send emergency alerts and share your live location map.
+                </p>
+              </div>
+
+              {/* Tactile 3D Bezel + Raised Red Dome Button */}
+              <div className="py-3 sm:py-5 flex justify-center relative">
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <div className="w-52 h-52 sm:w-64 sm:h-64 rounded-full bg-[#E53945]/12 animate-ping absolute" />
+                </div>
+
+                {/* Outer 3D Pedestal Ring */}
+                <div className="relative p-3 sm:p-3.5 rounded-full bg-gradient-to-b from-[#f8fafc] to-[#cbd5e1] shadow-[0_16px_32px_rgba(18,59,99,0.18),inset_0_3px_6px_rgba(255,255,255,0.95)] border border-[#DCE7F2]">
+                  <button
+                    type="button"
+                    onClick={triggerRealSos}
+                    disabled={loadingSos}
+                    aria-label="Trigger Emergency SOS"
+                    className="relative w-44 h-44 sm:w-60 sm:h-60 rounded-full bg-gradient-to-b from-[#ff5f5f] via-[#E53945] to-[#a80f1a] text-white font-black flex flex-col items-center justify-center border-4 border-[#ff9a9e]/80 transition-all duration-150 cursor-pointer select-none hover:brightness-105 active:translate-y-2"
+                    style={{
+                      boxShadow:
+                        '0 11px 0 #7f1018, 0 22px 40px rgba(229,57,69,0.5), inset 0 8px 16px rgba(255,255,255,0.5), inset 0 -10px 18px rgba(0,0,0,0.38)'
+                    }}
+                  >
+                    <div className="absolute top-3 left-1/2 -translate-x-1/2 w-28 sm:w-36 h-9 sm:h-11 bg-gradient-to-b from-white/55 to-transparent rounded-full blur-[1px] pointer-events-none" />
+
+                    <span className="text-5xl sm:text-7xl tracking-wider font-black drop-shadow-[0_3px_4px_rgba(0,0,0,0.35)]">
+                      SOS
+                    </span>
+                    <span className="text-[11px] sm:text-sm font-black tracking-widest mt-1 opacity-95 uppercase drop-shadow">
+                      {loadingSos ? 'SENDING...' : 'TOUCH INSTANT'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-red-50 border border-red-200 p-2.5 sm:p-3 rounded-xl max-w-md mx-auto flex items-center justify-center space-x-2 text-xs font-bold text-[#E53945]">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Direct SMS & live map dispatch to {verifiedContactsCount} trusted contact(s).</span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Secondary Status & Info Section (Below SOS) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+        <div className="lg:col-span-12 bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-[#DCE7F2] flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4">
+          <div>
+            <h3 className="text-base sm:text-lg font-bold text-[#123B63]">Hello, {userProfile.name}</h3>
+            <p className="text-xs text-[#718096]">
+              Your safety network is active. {verifiedContactsCount} verified trusted contact(s) ready.
+            </p>
+          </div>
+
+          <div className="flex items-center space-x-3 bg-[#F5F9FF] px-3.5 py-2 rounded-xl border border-[#DCE7F2] w-full sm:w-auto">
+            <div className="relative flex items-center justify-center shrink-0">
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  gpsStatus === 'live'
+                    ? 'bg-emerald-500'
+                    : gpsStatus === 'acquiring'
+                    ? 'bg-amber-500 animate-pulse'
+                    : 'bg-red-500'
+                }`}
+              />
+              <span
+                className={`absolute w-4 h-4 rounded-full opacity-75 animate-ping ${
+                  gpsStatus === 'live' ? 'bg-emerald-400' : 'bg-amber-400'
+                }`}
+              />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-[#123B63]">
+                {gpsStatus === 'live'
+                  ? 'GPS Signal Active'
+                  : gpsStatus === 'acquiring'
+                  ? 'Acquiring GPS...'
+                  : 'GPS Unavailable'}
+              </p>
+              <p className="text-[10px] text-[#718096]">
+                {coords.lat.toFixed(4)}° N, {coords.lng.toFixed(4)}° E
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Map & Trusted Contacts Row */}
+        <div className="lg:col-span-6 bg-white rounded-3xl p-4 sm:p-6 shadow-md border border-[#DCE7F2] space-y-3 sm:space-y-4">
+          <div className="flex justify-between items-center">
+            <div className="flex items-center space-x-2">
+              <MapPin className="w-5 h-5 text-[#1769AA]" />
+              <h3 className="font-bold text-[#123B63]">Live Location Radar</h3>
+            </div>
+            {activeIncident ? (
+              <button
+                type="button"
+                onClick={() => {
+                  playClickSound();
+                  onOpenLiveMap(activeIncident.trackingToken);
+                }}
+                className="inline-flex items-center space-x-1 text-xs bg-[#1769AA] text-white font-bold px-3 py-1.5 rounded-full hover:bg-[#123B63] transition-colors"
+              >
+                <span>Directions</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <span className="text-xs bg-[#EAF4FF] text-[#1769AA] font-semibold px-2.5 py-1 rounded-full">
+                OpenStreetMap
+              </span>
+            )}
+          </div>
+
+          <div className="w-full h-52 sm:h-56 rounded-xl overflow-hidden">
+            <SafetyMap
+              latitude={coords.lat}
+              longitude={coords.lng}
+              accuracy={coords.accuracy}
+              isEmergency={Boolean(activeIncident)}
+              personName={userProfile.name}
+            />
+          </div>
+        </div>
+
+        <div className="lg:col-span-6 bg-white rounded-3xl p-4 sm:p-6 shadow-md border border-[#DCE7F2] space-y-3 sm:space-y-4">
+          <div className="flex justify-between items-center">
+            <h3 className="font-bold text-[#123B63]">Added Trusted Contacts</h3>
+            <span className="text-xs font-bold text-[#1769AA]">
+              {verifiedContactsCount} Ready for SMS
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {contacts.slice(0, 3).map((contact) => (
+              <div
+                key={contact.id}
+                className="flex items-center justify-between gap-2 p-3 bg-[#F5F9FF] rounded-xl border border-[#DCE7F2]"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[#123B63] truncate">{contact.name}</p>
+                  <p className="text-xs text-[#718096] truncate">
+                    {contact.relationship} • {contact.phone}
+                  </p>
+                </div>
+                {contact.verified ? (
+                  <span className="flex items-center text-[11px] sm:text-xs font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 shrink-0">
+                    <CheckCircle className="w-3.5 h-3.5 mr-1" /> Ready
+                  </span>
+                ) : (
+                  <span className="text-[11px] sm:text-xs font-semibold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200 shrink-0">
+                    Unverified
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

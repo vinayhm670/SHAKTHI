@@ -1,0 +1,6 @@
+{
+  "name": "SHAKTI - Real-Time Women's Safety Platform",
+  "description": "Comprehensive women's safety platform with 3D SOS button, Safe Walk tracking, Smartwatch mode, trusted contacts, and real emergency notifications.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
