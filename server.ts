@@ -1,5 +1,4 @@
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -131,6 +130,7 @@ async function sendMsg91Sms(phones: string[], message: string, authKey: string, 
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json());
 
   app.get('/api/health', (req, res) => {
@@ -494,16 +494,33 @@ async function startServer() {
     });
   });
 
-  const vite = await createViteServer({
-    server: { middlewareMode: true },
-    appType: 'spa'
-  });
+  const isProduction = process.env.NODE_ENV === 'production';
+  const distDir = path.resolve(__dirname, 'dist');
+  const distIndex = path.join(distDir, 'index.html');
 
-  app.use(vite.middlewares);
+  if (isProduction && fs.existsSync(distIndex)) {
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(distIndex);
+    });
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: false },
+      appType: 'spa'
+    });
+    app.use(vite.middlewares);
+  }
 
-  const port = process.env.PORT || 3000;
-  app.listen(port, () => {
-    console.log(`[SHAKTI Backend] Server running on http://localhost:${port}`);
+  const portArgIdx = process.argv.indexOf('--port');
+  const cliPort =
+    portArgIdx !== -1 && process.argv[portArgIdx + 1]
+      ? Number(process.argv[portArgIdx + 1])
+      : undefined;
+  const port = cliPort || Number(process.env.PORT) || 3000;
+
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`[SHAKTI Backend] Server running on http://0.0.0.0:${port} (${isProduction ? 'production' : 'development'})`);
   });
 }
 

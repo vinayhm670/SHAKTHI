@@ -35,6 +35,10 @@ export const Settings: React.FC<SettingsProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
+    setProfileForm(userProfile);
+  }, [userProfile]);
+
+  useEffect(() => {
     fetch('/api/config-status')
       .then(res => res.json())
       .then(data => setConfigStatus(data))
