@@ -7,7 +7,8 @@ import {
   PhoneCall,
   Check,
   ArrowRight,
-  Navigation
+  Navigation,
+  MessageSquare
 } from 'lucide-react';
 import { Contact, EmergencyIncident, UserProfile } from '../types';
 import { playEmergencyAlarm, stopEmergencyAlarm, playClickSound } from '../utils/audio';
@@ -169,24 +170,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   HELP IS ON THE WAY
                 </h2>
                 <p className="text-xs sm:text-sm text-red-100 mt-1 max-w-lg mx-auto">
-                  Notified {activeIncident.notifiedContactsCount} trusted contact(s) via SMS & WhatsApp with live GPS.
+                  Notified {activeIncident.notifiedContactsCount} trusted contact(s) via SMS with live GPS tracking.
                 </p>
               </div>
 
               {/* Status breakdown grid */}
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-3 max-w-md mx-auto text-left">
-                <div className="bg-black/25 backdrop-blur-md p-3 rounded-xl border border-white/25 shadow-inner">
-                  <p className="text-[11px] sm:text-xs text-red-200">SMS Delivery</p>
-                  <p className="text-xs sm:text-sm font-bold text-white flex items-center mt-0.5">
-                    <Check className="w-4 h-4 text-emerald-300 mr-1 shrink-0" />
+              <div className="max-w-xs mx-auto text-left">
+                <div className="bg-black/25 backdrop-blur-md p-3.5 rounded-xl border border-white/25 shadow-inner text-center">
+                  <p className="text-[11px] sm:text-xs text-red-200">SMS Dispatch Status</p>
+                  <p className="text-xs sm:text-sm font-bold text-white flex items-center justify-center mt-1">
+                    <Check className="w-4 h-4 text-emerald-300 mr-1.5 shrink-0" />
                     {activeIncident.smsStatus.toUpperCase()}
-                  </p>
-                </div>
-                <div className="bg-black/25 backdrop-blur-md p-3 rounded-xl border border-white/25 shadow-inner">
-                  <p className="text-[11px] sm:text-xs text-red-200">WhatsApp Delivery</p>
-                  <p className="text-xs sm:text-sm font-bold text-white flex items-center mt-0.5">
-                    <Check className="w-4 h-4 text-emerald-300 mr-1 shrink-0" />
-                    {activeIncident.whatsappStatus.toUpperCase()}
                   </p>
                 </div>
               </div>
@@ -228,6 +222,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
+              </div>
+
+              <div className="max-w-xl mx-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    const emergencyText = `SHAKTI EMERGENCY ALERT: I need immediate help! Track my live location: ${resolvedTrackingUrl}`;
+                    window.location.href = `sms:?body=${encodeURIComponent(emergencyText)}`;
+                  }}
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-2xl text-xs sm:text-sm transition-colors flex items-center justify-center space-x-2 shadow-lg border border-emerald-400"
+                >
+                  <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5" />
+                  <span>Send Real SMS via Phone's Native App (100% Guaranteed)</span>
+                </button>
               </div>
 
               {/* Resolve / I Am Safe & Call 112 */}

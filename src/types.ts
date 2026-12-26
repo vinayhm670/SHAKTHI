@@ -18,7 +18,6 @@ export interface EmergencyIncident {
   trackingToken: string;
   status: 'active' | 'resolved';
   smsStatus: 'pending' | 'submitted' | 'delivered' | 'failed' | 'not_configured';
-  whatsappStatus: 'pending' | 'submitted' | 'delivered' | 'failed' | 'not_configured';
   notifiedContactsCount: number;
 }
 
@@ -46,7 +45,7 @@ export interface UserProfile {
 
 export interface ConfigStatus {
   msg91Configured: boolean;
-  whatsappConfigured: boolean;
   supabaseConfigured: boolean;
   geminiConfigured: boolean;
 }
+

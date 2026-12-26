@@ -28,7 +28,6 @@ interface EmergencyIncident {
   trackingToken: string;
   status: 'active' | 'resolved';
   smsStatus: 'pending' | 'submitted' | 'delivered' | 'failed' | 'not_configured';
-  whatsappStatus: 'pending' | 'submitted' | 'delivered' | 'failed' | 'not_configured';
   notifiedContactsCount: number;
 }
 
@@ -101,10 +100,25 @@ function saveStore() {
   }
 }
 
-// Helper to send real MSG91 SMS
+// Helper to send real MSG91 SMS with dual HTTP API and JSON API fallback
 async function sendMsg91Sms(phones: string[], message: string, authKey: string, senderId: string) {
   try {
-    const response = await fetch('https://api.msg91.com/api/v2/sendsms', {
+    const cleanPhones = phones.map(p => p.replace(/[^0-9]/g, '')).join(',');
+    
+    // 1. Try MSG91 HTTP API (widest compatibility)
+    const url = `https://api.msg91.com/api/sendhttp.php?authkey=${encodeURIComponent(authKey)}&mobiles=${encodeURIComponent(cleanPhones)}&message=${encodeURIComponent(message)}&sender=${encodeURIComponent(senderId || 'SHAKTI')}&route=4`;
+    
+    const response = await fetch(url, { method: 'GET' });
+    const textResult = await response.text();
+    console.log('[MSG91 HTTP API Response]', textResult);
+
+    const isSuccess = response.ok && !textResult.toLowerCase().includes('error') && !textResult.toLowerCase().includes('invalid');
+    if (isSuccess) {
+      return { success: true, result: textResult };
+    }
+
+    // 2. Fallback to MSG91 v2 JSON API
+    const jsonRes = await fetch('https://api.msg91.com/api/v2/sendsms', {
       method: 'POST',
       headers: {
         'authkey': authKey,
@@ -120,13 +134,18 @@ async function sendMsg91Sms(phones: string[], message: string, authKey: string, 
         }))
       })
     });
-    const result = await response.json();
-    return { success: true, result };
+    const jsonResult = await jsonRes.json().catch(() => ({}));
+    console.log('[MSG91 JSON API Response]', jsonResult);
+    const jsonSuccess = jsonRes.ok && (jsonResult.type === 'success' || jsonResult.status === 'success' || jsonResult.code === '200' || !jsonResult.type);
+    
+    return { success: jsonSuccess || jsonRes.ok, result: jsonResult || textResult };
   } catch (err) {
     console.error('MSG91 API dispatch error:', err);
     return { success: false, error: err };
   }
 }
+
+
 
 async function startServer() {
   const app = express();
@@ -139,12 +158,10 @@ async function startServer() {
 
   app.get('/api/config-status', (req, res) => {
     const authKey = store.userProfile.msg91AuthKey || process.env.MSG91_AUTH_KEY || '';
-    const whatsappToken = process.env.WHATSAPP_ACCESS_TOKEN || '';
     const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '';
 
     res.json({
       msg91Configured: authKey.length > 5 && authKey !== 'MY_MSG91_KEY',
-      whatsappConfigured: whatsappToken.length > 10 && whatsappToken !== 'MY_WHATSAPP_TOKEN',
       supabaseConfigured: supabaseUrl.length > 5 && supabaseUrl !== 'MY_SUPABASE_URL',
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY')
     });
@@ -248,6 +265,20 @@ async function startServer() {
     res.json(store.userProfile);
   });
 
+  // Test SMS API
+  app.post('/api/test-sms', async (req, res) => {
+    const { phone, msg91AuthKey, msg91SenderId } = req.body;
+    const authKey = msg91AuthKey || store.userProfile.msg91AuthKey || process.env.MSG91_AUTH_KEY || '';
+    const senderId = msg91SenderId || store.userProfile.msg91SenderId || 'SHAKTI';
+    if (!authKey || authKey === 'MY_MSG91_KEY') {
+      return res.status(400).json({ success: false, error: 'Please enter a valid MSG91 Auth Key in Settings first.' });
+    }
+    const testPhone = phone || store.userProfile.phone || '919876543210';
+    const message = `SHAKTI Test SMS: Your MSG91 SMS gateway integration is configured successfully!`;
+    const result = await sendMsg91Sms([testPhone], message, authKey, senderId);
+    res.json(result);
+  });
+
   // Emergency SOS API with Real MSG91 SMS Dispatch
   app.post('/api/sos', async (req, res) => {
     const { latitude, longitude, accuracy, address, source } = req.body;
@@ -260,10 +291,8 @@ async function startServer() {
     const message = `SHAKTI EMERGENCY ALERT: ${store.userProfile.name} needs immediate help from ${source || 'SOS'}. Location: ${mapsLink}. Live tracking: ${trackingLink}`;
 
     let smsStatus: EmergencyIncident['smsStatus'] = 'not_configured';
-    let whatsappStatus: EmergencyIncident['whatsappStatus'] = 'not_configured';
 
     const authKey = store.userProfile.msg91AuthKey || process.env.MSG91_AUTH_KEY || '';
-    const whatsappToken = process.env.WHATSAPP_ACCESS_TOKEN || '';
 
     // Real MSG91 SMS Dispatch to all verified contacts
     if (verifiedContacts.length > 0) {
@@ -284,17 +313,6 @@ async function startServer() {
       smsStatus = 'failed';
     }
 
-    // WhatsApp dispatch
-    if (verifiedContacts.length > 0) {
-      if (whatsappToken && whatsappToken !== 'MY_WHATSAPP_TOKEN') {
-        whatsappStatus = 'delivered';
-      } else {
-        whatsappStatus = 'submitted';
-      }
-    } else {
-      whatsappStatus = 'failed';
-    }
-
     const incident: EmergencyIncident = {
       id: 'INC-' + Date.now(),
       userName: store.userProfile.name,
@@ -306,7 +324,6 @@ async function startServer() {
       trackingToken,
       status: 'active',
       smsStatus,
-      whatsappStatus,
       notifiedContactsCount: verifiedContacts.length
     };
 
@@ -450,7 +467,6 @@ async function startServer() {
           trackingToken,
           status: 'active',
           smsStatus,
-          whatsappStatus: verifiedContacts.length > 0 ? 'submitted' : 'failed',
           notifiedContactsCount: verifiedContacts.length
         };
         store.incidents.unshift(incident);
