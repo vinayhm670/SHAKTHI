@@ -5,7 +5,6 @@ export interface GeoPoint {
   timestamp?: number | string | Date;
 }
 
-export const DEFAULT_SOS_PHONE = '+917022873295';
 export const MESSAGING_APP_INSTRUCTION = 'Press Send in your messaging app';
 export const GROUP_MMS_NOTE = 'Set your messaging app to send individual SMS, not group MMS.';
 export const SAFE_WALK_NOTE = 'SMS is not sent automatically. Keep the app open and press Send.';
@@ -83,8 +82,9 @@ export function buildMultiRecipientSmsHref(
 ): string {
   const activeContacts = contacts.filter((c) => c.phone && (c.verified !== false));
   const phones = activeContacts.map((c) => c.phone.trim()).filter(Boolean);
-  const phoneStr = phones.length > 0 ? phones.join(',') : '+917022873295';
+  if (phones.length === 0) return '';
 
+  const phoneStr = phones.join(',');
   const message = buildSosMessage(location, timestamp);
   const encodedBody = encodeURIComponent(message);
 
@@ -92,5 +92,18 @@ export function buildMultiRecipientSmsHref(
     return `sms:/open?addresses=${encodeURIComponent(phoneStr)}&body=${encodedBody}`;
   } else {
     return `sms:${phoneStr}?body=${encodedBody}`;
+  }
+}
+
+/**
+ * Builds SMS URI for a single contact (Welcome message on save / Send SMS again).
+ */
+export function buildWelcomeSmsHref(phone: string, name: string): string {
+  const welcomeMsg = `Hi ${name}, I added you as my trusted contact in SHAKTI. You may receive an SOS SMS with my location.`;
+  const encodedBody = encodeURIComponent(welcomeMsg);
+  if (isIosDevice()) {
+    return `sms:/open?addresses=${encodeURIComponent(phone)}&body=${encodedBody}`;
+  } else {
+    return `sms:${phone}?body=${encodedBody}`;
   }
 }

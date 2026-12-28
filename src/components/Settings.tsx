@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { CheckCircle, Trash2, Plus, Bell, MessageSquare, Edit2, AlertCircle } from 'lucide-react';
 import { Contact, UserProfile } from '../types';
 import { playClickSound } from '../utils/audio';
-import { DEFAULT_SOS_PHONE, MESSAGING_APP_INSTRUCTION, normalizeIndianPhone } from '../utils/sms';
+import { MESSAGING_APP_INSTRUCTION, normalizeIndianPhone, buildWelcomeSmsHref } from '../utils/sms';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsProps {
@@ -91,10 +91,12 @@ export const Settings: React.FC<SettingsProps> = ({
         })
       });
       if (res.ok) {
+        const savedName = newContactName;
         setNewContactName('');
         setNewContactPhone('');
         setShowAddContact(false);
         onRefreshContacts();
+        window.location.href = buildWelcomeSmsHref(normalized, savedName);
       }
     } catch (e) {
       console.error(e);
@@ -363,7 +365,16 @@ export const Settings: React.FC<SettingsProps> = ({
                           <p className="text-xs text-[#718096] mt-0.5">{contact.phone}</p>
                         </div>
 
-                        <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
+                        <div className="flex items-center space-x-2 w-full sm:w-auto justify-end flex-wrap gap-2">
+                          <a
+                            href={buildWelcomeSmsHref(contact.phone, contact.name)}
+                            onClick={() => playClickSound()}
+                            className="inline-flex items-center space-x-1 text-xs font-bold text-[#1769AA] bg-blue-50 hover:bg-blue-100 px-2.5 py-2 rounded-xl transition-colors"
+                            title="Send welcome SMS again to this contact"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>Send SMS again</span>
+                          </a>
                           <button
                             type="button"
                             onClick={() => handleStartEdit(contact)}
@@ -423,7 +434,7 @@ export const Settings: React.FC<SettingsProps> = ({
               <div>
                 <p className="text-xs font-bold text-[#123B63]">Phone Messaging App</p>
                 <p className="text-[11px] text-[#718096]">
-                  {contacts.length > 0 ? `${contacts.length} contact(s) queued` : `Default: ${DEFAULT_SOS_PHONE}`}
+                  {contacts.length > 0 ? `${contacts.length} contact(s) queued` : 'No contacts queued'}
                 </p>
               </div>
               <span className="text-xs bg-emerald-100 text-emerald-700 font-bold px-2.5 py-1 rounded-full shrink-0">

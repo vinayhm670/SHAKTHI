@@ -196,7 +196,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="max-w-xl mx-auto space-y-2">
+                <div className="max-w-xl mx-auto space-y-2.5">
+                  <p className="text-xs font-bold text-yellow-200 bg-black/20 px-3 py-1.5 rounded-xl border border-white/20">
+                    Sending to {contacts.length} {contacts.length === 1 ? 'contact' : 'contacts'}: {contacts.map(c => `${c.name} (${c.phone})`).join(', ')}
+                  </p>
                   <a
                     href={smsHref}
                     onClick={() => playClickSound()}

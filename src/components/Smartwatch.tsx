@@ -266,29 +266,47 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
 
       {/* Prominent SEND SOS SMS Card directly visible when SOS is triggered */}
       {isEmergencyActive && (
-        <div className="max-w-lg mx-auto bg-gradient-to-br from-red-600 via-[#E53945] to-red-800 text-white rounded-3xl p-5 sm:p-6 shadow-[0_14px_34px_rgba(229,57,69,0.35)] border border-red-200/80 text-center space-y-3">
-          <p className="text-xs font-black uppercase tracking-wider text-yellow-200">
-            {MESSAGING_APP_INSTRUCTION}
-          </p>
-          <a
-            href={smsHref}
-            onClick={() => playClickSound()}
-            className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-black py-4 px-5 rounded-2xl text-lg sm:text-xl transition-all flex items-center justify-center space-x-2.5 shadow-[0_5px_0_#cbd5e1,0_10px_24px_rgba(0,0,0,0.28)] active:translate-y-0.5 border-2 border-emerald-300"
-          >
-            <MessageSquare className="w-6 h-6 text-emerald-600 shrink-0" />
-            <span>SEND SOS SMS</span>
-          </a>
-          <p className="text-xs text-red-100">
-            {locationReady
-              ? `GPS attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)} • Addressed to ${contacts.length} contact(s)`
-              : gpsStatus === 'acquiring'
-              ? `Acquiring GPS location… • Addressed to ${contacts.length} contact(s)`
-              : `Location unavailable • Addressed to ${contacts.length} contact(s)`}
-          </p>
-          <p className="text-[11px] font-bold text-yellow-100">
-            {GROUP_MMS_NOTE}
-          </p>
-        </div>
+        contacts.length === 0 ? (
+          <div className="max-w-lg mx-auto bg-amber-500/90 text-white p-4 rounded-2xl text-center space-y-2">
+            <p className="text-xs font-bold">No trusted contacts added! Please add at least one contact in Settings.</p>
+            {onNavigateTab && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('settings')}
+                className="bg-white text-amber-900 px-4 py-2 rounded-xl text-xs font-bold"
+              >
+                Add Contact in Settings
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="max-w-lg mx-auto bg-gradient-to-br from-red-600 via-[#E53945] to-red-800 text-white rounded-3xl p-5 sm:p-6 shadow-[0_14px_34px_rgba(229,57,69,0.35)] border border-red-200/80 text-center space-y-3">
+            <p className="text-xs font-black uppercase tracking-wider text-yellow-200">
+              {MESSAGING_APP_INSTRUCTION}
+            </p>
+            <p className="text-xs font-bold text-yellow-100 bg-black/20 px-3 py-1.5 rounded-xl border border-white/20">
+              Sending to {contacts.length} {contacts.length === 1 ? 'contact' : 'contacts'}: {contacts.map(c => `${c.name} (${c.phone})`).join(', ')}
+            </p>
+            <a
+              href={smsHref}
+              onClick={() => playClickSound()}
+              className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-black py-4 px-5 rounded-2xl text-lg sm:text-xl transition-all flex items-center justify-center space-x-2.5 shadow-[0_5px_0_#cbd5e1,0_10px_24px_rgba(0,0,0,0.28)] active:translate-y-0.5 border-2 border-emerald-300"
+            >
+              <MessageSquare className="w-6 h-6 text-emerald-600 shrink-0" />
+              <span>SEND SOS SMS</span>
+            </a>
+            <p className="text-xs text-red-100">
+              {locationReady
+                ? `GPS attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)}`
+                : gpsStatus === 'acquiring'
+                ? 'Acquiring GPS location…'
+                : 'Location unavailable'}
+            </p>
+            <p className="text-[11px] font-bold text-yellow-100">
+              {GROUP_MMS_NOTE}
+            </p>
+          </div>
+        )
       )}
 
       {/* Smartwatch Simulator Frame */}
