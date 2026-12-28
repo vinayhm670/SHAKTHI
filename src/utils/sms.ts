@@ -107,3 +107,20 @@ export function buildWelcomeSmsHref(phone: string, name: string): string {
     return `sms:${phone}?body=${encodedBody}`;
   }
 }
+
+/**
+ * Builds SMS URI for a single contact with emergency SOS message and live location.
+ */
+export function buildSingleSmsHref(
+  phone: string,
+  location: GeoPoint | null | undefined,
+  timestamp?: number | string | Date | null
+): string {
+  const message = buildSosMessage(location, timestamp);
+  const encodedBody = encodeURIComponent(message);
+  if (isIosDevice()) {
+    return `sms:/open?addresses=${encodeURIComponent(phone)}&body=${encodedBody}`;
+  } else {
+    return `sms:${phone}?body=${encodedBody}`;
+  }
+}

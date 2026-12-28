@@ -18,6 +18,7 @@ import {
   MESSAGING_APP_INSTRUCTION,
   GROUP_MMS_NOTE,
   buildMultiRecipientSmsHref,
+  buildSingleSmsHref,
   hasValidCoords
 } from '../utils/sms';
 
@@ -195,21 +196,36 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     </button>
                   )}
                 </div>
-              ) : (
-                <div className="max-w-xl mx-auto space-y-2.5">
+               ) : (
+                <div className="max-w-xl mx-auto space-y-3">
                   <p className="text-xs font-bold text-yellow-200 bg-black/20 px-3 py-1.5 rounded-xl border border-white/20">
-                    Sending to {contacts.length} {contacts.length === 1 ? 'contact' : 'contacts'}: {contacts.map(c => `${c.name} (${c.phone})`).join(', ')}
+                    Tap below to send real emergency SMS with your live location to each trusted contact individually:
                   </p>
-                  <a
-                    href={smsHref}
-                    onClick={() => playClickSound()}
-                    className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-black py-4 sm:py-5 px-6 rounded-2xl text-lg sm:text-2xl transition-all flex items-center justify-center space-x-3 shadow-[0_6px_0_#cbd5e1,0_14px_30px_rgba(0,0,0,0.3)] active:translate-y-1 border-2 border-emerald-300"
-                  >
-                    <MessageSquare className="w-6 h-6 sm:w-7 sm:h-7 text-emerald-600 shrink-0" />
-                    <span>SEND SOS SMS</span>
-                  </a>
-                  <p className="text-xs font-bold text-yellow-200">
-                    {GROUP_MMS_NOTE}
+                  <div className="space-y-2.5">
+                    {contacts.map((contact) => (
+                      <a
+                        key={contact.id}
+                        href={buildSingleSmsHref(contact.phone, effectiveLocation)}
+                        onClick={() => playClickSound()}
+                        className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-bold py-3.5 px-5 rounded-2xl text-sm sm:text-base transition-all flex items-center justify-between shadow-[0_4px_12px_rgba(0,0,0,0.2)] border-2 border-emerald-300"
+                      >
+                        <div className="flex items-center space-x-3 text-left">
+                          <div className="w-10 h-10 bg-emerald-100 text-emerald-700 rounded-xl flex items-center justify-center shrink-0">
+                            <MessageSquare className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <p className="font-black text-[#123B63]">{contact.name} ({contact.relationship})</p>
+                            <p className="text-xs text-[#718096]">{contact.phone}</p>
+                          </div>
+                        </div>
+                        <span className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-black shadow-sm shrink-0">
+                          Send SMS
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                  <p className="text-xs font-bold text-yellow-200 pt-1">
+                    {MESSAGING_APP_INSTRUCTION}
                   </p>
                 </div>
               )}
