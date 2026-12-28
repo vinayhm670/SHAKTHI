@@ -68,6 +68,11 @@ export const Settings: React.FC<SettingsProps> = ({
       setContactError('Please enter a valid 10-digit Indian mobile number.');
       return;
     }
+    const userOwnNormalized = normalizeIndianPhone(userProfile.phone);
+    if (userOwnNormalized && normalized === userOwnNormalized) {
+      setContactError('You cannot add your own mobile number as a trusted contact.');
+      return;
+    }
     if (contacts.some((c) => normalizeIndianPhone(c.phone) === normalized)) {
       setContactError('This mobile number is already added as a trusted contact.');
       return;
@@ -111,6 +116,11 @@ export const Settings: React.FC<SettingsProps> = ({
     const normalized = normalizeIndianPhone(editPhone);
     if (!normalized) {
       setContactError('Please enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    const userOwnNormalized = normalizeIndianPhone(userProfile.phone);
+    if (userOwnNormalized && normalized === userOwnNormalized) {
+      setContactError('You cannot add your own mobile number as a trusted contact.');
       return;
     }
     if (contacts.some((c) => c.id !== id && normalizeIndianPhone(c.phone) === normalized)) {

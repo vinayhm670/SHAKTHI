@@ -59,11 +59,7 @@ interface DataStore {
 }
 
 let store: DataStore = {
-  contacts: [
-    { id: '1', name: 'Rajesh Sharma (Father)', phone: '+919876543210', relationship: 'Father', verified: true },
-    { id: '2', name: 'Priya Sharma (Sister)', phone: '+919876543211', relationship: 'Sister', verified: true },
-    { id: '3', name: 'Amit Patel (Colleague)', phone: '+919876543212', relationship: 'Friend', verified: false }
-  ],
+  contacts: [],
   incidents: [],
   safeWalks: [],
   userProfile: {
