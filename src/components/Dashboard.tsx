@@ -15,6 +15,7 @@ import { Contact, EmergencyIncident, UserProfile } from '../types';
 import { playEmergencyAlarm, stopEmergencyAlarm, playClickSound } from '../utils/audio';
 import { SafetyMap } from './SafetyMap';
 import { useEarlyLocation } from '../hooks/useEarlyLocation';
+import { apiFetch } from '../utils/api';
 import {
   MESSAGING_APP_INSTRUCTION,
   GROUP_MMS_NOTE,
@@ -50,6 +51,24 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [sosTriggered, setSosTriggered] = useState(false);
   const [loadingSos, setLoadingSos] = useState(false);
   const lastLocationPushRef = useRef<number>(0);
+  const lastDeviceLocSyncRef = useRef<number>(0);
+
+  // Sync this device's real live GPS to the signed-in user's account
+  useEffect(() => {
+    if (!location || gpsStatus !== 'live') return;
+    const now = Date.now();
+    if (now - lastDeviceLocSyncRef.current < 15000) return;
+    lastDeviceLocSyncRef.current = now;
+
+    apiFetch('/api/location', {
+      method: 'POST',
+      body: JSON.stringify({
+        latitude: location.lat,
+        longitude: location.lng,
+        accuracy: location.accuracy
+      })
+    }).catch(() => {});
+  }, [location, gpsStatus]);
 
   // Push live GPS updates to backend while SOS incident is active
   useEffect(() => {
@@ -58,9 +77,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
     if (now - lastLocationPushRef.current < 4000) return;
     lastLocationPushRef.current = now;
 
-    fetch(`/api/sos/${activeIncident.id}/location`, {
+    apiFetch(`/api/sos/${activeIncident.id}/location`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         latitude: location.lat,
         longitude: location.lng,
@@ -80,9 +98,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
     const incidentTime = new Date().toISOString();
 
     try {
-      const res = await fetch('/api/sos', {
+      const res = await apiFetch('/api/sos', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           latitude: freshLocation?.lat ?? null,
           longitude: freshLocation?.lng ?? null,
@@ -116,7 +133,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setTrackingLink('');
     if (!incidentId) return;
     try {
-      await fetch(`/api/sos/${incidentId}/resolve`, { method: 'POST' });
+      await apiFetch(`/api/sos/${incidentId}/resolve`, { method: 'POST' });
       onRefreshData();
     } catch (err) {
       console.error('Error resolving incident:', err);

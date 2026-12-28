@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle, Trash2, Plus, Bell, MessageSquare, Edit2, AlertCircle, Copy } from 'lucide-react';
+import { CheckCircle, Trash2, Plus, Bell, MessageSquare, Edit2, AlertCircle, Copy, LogOut } from 'lucide-react';
 import { Contact, UserProfile } from '../types';
 import { playClickSound } from '../utils/audio';
 import {
@@ -8,6 +8,7 @@ import {
   buildWelcomeMessage,
   buildWelcomeSmsHref
 } from '../utils/sms';
+import { apiFetch } from '../utils/api';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsProps {
@@ -16,6 +17,7 @@ interface SettingsProps {
   contacts: Contact[];
   onRefreshContacts: () => void;
   onNavigateTab?: (tab: 'home' | 'safewalk' | 'smartwatch' | 'settings') => void;
+  onLogout?: () => void;
 }
 
 export const Settings: React.FC<SettingsProps> = ({
@@ -23,7 +25,8 @@ export const Settings: React.FC<SettingsProps> = ({
   setUserProfile,
   contacts,
   onRefreshContacts,
-  onNavigateTab
+  onNavigateTab,
+  onLogout
 }) => {
   const [profileForm, setProfileForm] = useState(userProfile);
   const [profileSaved, setProfileSaved] = useState(false);
@@ -58,9 +61,8 @@ export const Settings: React.FC<SettingsProps> = ({
     e.preventDefault();
     playClickSound();
     try {
-      const res = await fetch('/api/profile', {
+      const res = await apiFetch('/api/profile', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(profileForm)
       });
       const updated = await res.json();
@@ -92,9 +94,8 @@ export const Settings: React.FC<SettingsProps> = ({
 
     playClickSound();
     try {
-      const res = await fetch('/api/contacts', {
+      const res = await apiFetch('/api/contacts', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: newContactName,
           phone: normalized,
@@ -152,9 +153,8 @@ export const Settings: React.FC<SettingsProps> = ({
 
     playClickSound();
     try {
-      const res = await fetch(`/api/contacts/${id}`, {
+      const res = await apiFetch(`/api/contacts/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: editName,
           phone: normalized,
@@ -174,7 +174,7 @@ export const Settings: React.FC<SettingsProps> = ({
   const handleDeleteContact = async (id: string) => {
     playClickSound();
     try {
-      await fetch(`/api/contacts/${id}`, { method: 'DELETE' });
+      await apiFetch(`/api/contacts/${id}`, { method: 'DELETE' });
       setConfirmDeleteId(null);
       onRefreshContacts();
     } catch (e) {
@@ -584,6 +584,25 @@ export const Settings: React.FC<SettingsProps> = ({
                 </p>
               )}
             </form>
+
+            {onLogout && (
+              <div className="pt-4 border-t border-[#DCE7F2] space-y-2">
+                <p className="text-xs text-[#718096]">
+                  Signed in on this device as <b className="text-[#123B63]">{userProfile.name}</b> ({userProfile.phone}).
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    onLogout();
+                  }}
+                  className="w-full inline-flex items-center justify-center space-x-2 bg-red-50 hover:bg-red-100 text-[#E53945] border border-red-200 font-bold py-3 rounded-xl transition-colors text-sm"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Log Out / Switch User</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>

@@ -17,6 +17,7 @@ import { Contact, EmergencyIncident, SafeWalkSession } from '../types';
 import { playEmergencyAlarm, stopEmergencyAlarm, playClickSound } from '../utils/audio';
 import { WatchMode, getNextWatchMode, getRemainingSeconds, formatCountdown } from '../utils/safewalk';
 import { useEarlyLocation } from '../hooks/useEarlyLocation';
+import { apiFetch } from '../utils/api';
 import {
   MESSAGING_APP_INSTRUCTION,
   GROUP_MMS_NOTE,
@@ -83,7 +84,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
         clearInterval(interval);
         setIsOverdue(true);
         playEmergencyAlarm();
-        fetch('/api/safe-walk/check-overdue', { method: 'POST' })
+        apiFetch('/api/safe-walk/check-overdue', { method: 'POST' })
           .then(() => onRefreshData())
           .catch(() => {});
       }
@@ -104,9 +105,8 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
     const incidentTime = new Date().toISOString();
 
     try {
-      const res = await fetch('/api/sos', {
+      const res = await apiFetch('/api/sos', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           latitude: freshLocation?.lat ?? null,
           longitude: freshLocation?.lng ?? null,
@@ -139,7 +139,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
     setActiveIncident(null);
     if (!incidentId) return;
     try {
-      await fetch(`/api/sos/${incidentId}/resolve`, { method: 'POST' });
+      await apiFetch(`/api/sos/${incidentId}/resolve`, { method: 'POST' });
       onRefreshData();
     } catch (e) {
       console.error(e);
@@ -153,9 +153,8 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
     setLoading(true);
     const freshLocation = await getFreshLocation(4000);
     try {
-      const res = await fetch('/api/safe-walk', {
+      const res = await apiFetch('/api/safe-walk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           destination: dest,
           durationMinutes: swDuration,
@@ -180,7 +179,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
     if (!activeSafeWalk) return;
     playClickSound();
     try {
-      await fetch(`/api/safe-walk/${activeSafeWalk.id}/complete`, { method: 'POST' });
+      await apiFetch(`/api/safe-walk/${activeSafeWalk.id}/complete`, { method: 'POST' });
       stopEmergencyAlarm();
       setActiveSafeWalk(null);
       setIsOverdue(false);
@@ -194,7 +193,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
     if (!activeSafeWalk) return;
     playClickSound();
     try {
-      await fetch(`/api/safe-walk/${activeSafeWalk.id}/cancel`, { method: 'POST' });
+      await apiFetch(`/api/safe-walk/${activeSafeWalk.id}/cancel`, { method: 'POST' });
       stopEmergencyAlarm();
       setActiveSafeWalk(null);
       setIsOverdue(false);

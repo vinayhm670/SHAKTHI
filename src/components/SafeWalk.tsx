@@ -15,6 +15,7 @@ import { SafetyMap } from './SafetyMap';
 import { playClickSound, playEmergencyAlarm, stopEmergencyAlarm } from '../utils/audio';
 import { formatCountdown, getRemainingSeconds } from '../utils/safewalk';
 import { useEarlyLocation } from '../hooks/useEarlyLocation';
+import { apiFetch } from '../utils/api';
 import {
   buildSosMessage,
   buildMultiRecipientSmsHref,
@@ -65,9 +66,8 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
     if (now - lastLocationPushRef.current < 5000) return;
     lastLocationPushRef.current = now;
 
-    fetch(`/api/safe-walk/${activeSession.id}/location`, {
+    apiFetch(`/api/safe-walk/${activeSession.id}/location`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         latitude: location.lat,
         longitude: location.lng
@@ -94,7 +94,7 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
   const handleOverdueTrigger = async () => {
     try {
       await getFreshLocation(4000);
-      await fetch('/api/safe-walk/check-overdue', { method: 'POST' });
+      await apiFetch('/api/safe-walk/check-overdue', { method: 'POST' });
       setIsOverdueModalOpen(true);
       playEmergencyAlarm();
       onRefreshData?.();
@@ -112,9 +112,8 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
     const freshLocation = await getFreshLocation(5000);
 
     try {
-      const res = await fetch('/api/safe-walk', {
+      const res = await apiFetch('/api/safe-walk', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           destination,
           durationMinutes,
@@ -137,7 +136,7 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
     if (!activeSession) return;
     playClickSound();
     try {
-      await fetch(`/api/safe-walk/${activeSession.id}/complete`, { method: 'POST' });
+      await apiFetch(`/api/safe-walk/${activeSession.id}/complete`, { method: 'POST' });
       setActiveSession(null);
       stopEmergencyAlarm();
       setIsOverdueModalOpen(false);
@@ -152,7 +151,7 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
     if (!activeSession) return;
     playClickSound();
     try {
-      await fetch(`/api/safe-walk/${activeSession.id}/cancel`, { method: 'POST' });
+      await apiFetch(`/api/safe-walk/${activeSession.id}/cancel`, { method: 'POST' });
       setActiveSession(null);
       stopEmergencyAlarm();
       setIsOverdueModalOpen(false);

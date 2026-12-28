@@ -34,12 +34,21 @@ export interface SafeWalkSession {
   trackingToken: string;
 }
 
+export interface DeviceLocation {
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  timestamp: string;
+}
+
 export interface UserProfile {
+  id?: string;
   name: string;
   phone: string;
   email: string;
   emergencyMessage: string;
   soundAlerts: boolean;
+  lastLocation?: DeviceLocation | null;
 }
 
 export interface ConfigStatus {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Navbar } from './components/Navbar';
 import { Dashboard } from './components/Dashboard';
 import { SafeWalk } from './components/SafeWalk';
@@ -7,16 +7,20 @@ import { Settings } from './components/Settings';
 import { LiveTrackingView } from './components/LiveTrackingView';
 import { LoginView } from './components/LoginView';
 import { Contact, UserProfile, EmergencyIncident, SafeWalkSession } from './types';
+import { apiFetch, getSessionToken, clearSessionToken } from './utils/api';
+
+const EMPTY_PROFILE: UserProfile = {
+  name: '',
+  phone: '',
+  email: '',
+  emergencyMessage: 'I am in an emergency and need immediate assistance. Please track my live location.',
+  soundAlerts: true
+};
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'home' | 'safewalk' | 'smartwatch' | 'settings'>('home');
-  const [userProfile, setUserProfile] = useState<UserProfile>({
-    name: '',
-    phone: '',
-    email: '',
-    emergencyMessage: 'I am in an emergency and need immediate assistance. Please track my live location.',
-    soundAlerts: true
-  });
+  const [hasToken, setHasToken] = useState<boolean>(() => Boolean(getSessionToken()));
+  const [userProfile, setUserProfile] = useState<UserProfile>(EMPTY_PROFILE);
   const [isLoaded, setIsLoaded] = useState(false);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [activeIncident, setActiveIncident] = useState<EmergencyIncident | null>(null);
@@ -28,6 +32,17 @@ export default function App() {
     }
     return null;
   });
+
+  const resetSessionState = useCallback(() => {
+    clearSessionToken();
+    setHasToken(false);
+    setUserProfile(EMPTY_PROFILE);
+    setContacts([]);
+    setActiveIncident(null);
+    setActiveSafeWalk(null);
+    setActiveTab('home');
+    setIsLoaded(true);
+  }, []);
 
   // Sync browser back/forward navigation with tracking view
   useEffect(() => {
@@ -43,12 +58,31 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Fetch initial profile, contacts, active SOS incident, and active Safe Walk
-  const fetchData = () => {
-    fetch('/api/profile')
-      .then((res) => res.json())
+  // Immediately show Login screen if backend rejects expired/invalid session token
+  useEffect(() => {
+    const onUnauthorized = () => resetSessionState();
+    window.addEventListener('shakthi:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('shakthi:unauthorized', onUnauthorized);
+  }, [resetSessionState]);
+
+  // Fetch authenticated user's profile, contacts, active SOS incident, and active Safe Walk
+  const fetchData = useCallback(() => {
+    if (!getSessionToken()) {
+      setHasToken(false);
+      setIsLoaded(true);
+      return;
+    }
+
+    apiFetch('/api/profile')
+      .then((res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
       .then((data) => {
-        if (data) setUserProfile(data);
+        if (data && data.name) {
+          setUserProfile(data);
+          setHasToken(true);
+        }
         setIsLoaded(true);
       })
       .catch((e) => {
@@ -56,31 +90,40 @@ export default function App() {
         setIsLoaded(true);
       });
 
-    fetch('/api/contacts')
-      .then((res) => res.json())
+    apiFetch('/api/contacts')
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (Array.isArray(data)) setContacts(data);
       })
       .catch((e) => console.error(e));
 
-    fetch('/api/sos/active')
-      .then((res) => res.json())
+    apiFetch('/api/sos/active')
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         setActiveIncident(data || null);
       })
       .catch((e) => console.error(e));
 
-    fetch('/api/safe-walk/active')
-      .then((res) => res.json())
+    apiFetch('/api/safe-walk/active')
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         setActiveSafeWalk(data || null);
       })
       .catch((e) => console.error(e));
-  };
+  }, []);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
+
+  const handleLogout = async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Clear local session even if offline
+    }
+    resetSessionState();
+  };
 
   const openLiveMap = (token: string) => {
     window.history.pushState({}, '', `/track/${token}`);
@@ -92,17 +135,32 @@ export default function App() {
     setTrackingToken(null);
   };
 
+  // Public tracking links work without login so contacts can open the map straight from SMS
   if (trackingToken) {
     return <LiveTrackingView token={trackingToken} onBack={closeLiveMap} />;
   }
 
-  // If profile name is not set, show Login / Onboarding View
-  if (isLoaded && !userProfile.name) {
+  // Wait briefly while verifying saved session token
+  if (!isLoaded) {
+    return (
+      <div className="min-h-screen bg-[#F5F9FF] flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <div className="w-10 h-10 border-4 border-[#1769AA] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-xs font-bold text-[#123B63]">Loading SHAKTI…</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Any new mobile/device/browser without its own session token is prompted to sign in / create account
+  if (!hasToken || !userProfile.name) {
     return (
       <LoginView
-        userProfile={userProfile}
         onLoginSuccess={(profile) => {
           setUserProfile(profile);
+          setHasToken(true);
+          setActiveTab('home');
+          fetchData();
         }}
       />
     );
@@ -123,6 +181,8 @@ export default function App() {
         setActiveTab={setActiveTab}
         activeIncidentCount={activeIncidentCount}
         hasActiveSafeWalk={Boolean(activeSafeWalk)}
+        userName={userProfile.name}
+        onLogout={handleLogout}
       />
 
       <main>
@@ -165,6 +225,7 @@ export default function App() {
             contacts={contacts}
             onRefreshContacts={fetchData}
             onNavigateTab={setActiveTab}
+            onLogout={handleLogout}
           />
         )}
       </main>

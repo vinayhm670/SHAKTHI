@@ -1,5 +1,5 @@
 import React from 'react';
-import { Shield, Home, Navigation, Watch, Settings as SettingsIcon, AlertCircle } from 'lucide-react';
+import { Shield, Home, Navigation, Watch, Settings as SettingsIcon, AlertCircle, LogOut } from 'lucide-react';
 import { playClickSound } from '../utils/audio';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -8,13 +8,17 @@ interface NavbarProps {
   setActiveTab: (tab: 'home' | 'safewalk' | 'smartwatch' | 'settings') => void;
   activeIncidentCount: number;
   hasActiveSafeWalk?: boolean;
+  userName?: string;
+  onLogout?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   activeTab,
   setActiveTab,
   activeIncidentCount,
-  hasActiveSafeWalk = false
+  hasActiveSafeWalk = false,
+  userName,
+  onLogout
 }) => {
   const navItems = [
     { id: 'home', label: 'Home', icon: Home },
@@ -83,9 +87,24 @@ export const Navbar: React.FC<NavbarProps> = ({
               })}
             </nav>
 
-            {/* Install App & Emergency 112 quick actions */}
-            <div className="flex items-center space-x-2">
+            {/* Install App, Logout & Emergency 112 quick actions */}
+            <div className="flex items-center space-x-1.5 sm:space-x-2">
               <PWAInstallButton variant="header" />
+              {onLogout && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    onLogout();
+                  }}
+                  title={userName ? `Sign out (${userName})` : 'Sign out'}
+                  aria-label="Sign out"
+                  className="flex items-center space-x-1 bg-[#F5F9FF] hover:bg-[#EAF4FF] text-[#123B63] border border-[#DCE7F2] px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold transition-colors shrink-0"
+                >
+                  <LogOut className="w-4 h-4 text-[#1769AA]" />
+                  <span className="hidden sm:inline">Log Out</span>
+                </button>
+              )}
               <a
                 href="tel:112"
                 onClick={() => playClickSound()}
