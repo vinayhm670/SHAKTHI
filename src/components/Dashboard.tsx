@@ -8,7 +8,8 @@ import {
   ArrowRight,
   Navigation,
   MessageSquare,
-  Plus
+  Plus,
+  Copy
 } from 'lucide-react';
 import { Contact, EmergencyIncident, UserProfile } from '../types';
 import { playEmergencyAlarm, stopEmergencyAlarm, playClickSound } from '../utils/audio';
@@ -17,6 +18,7 @@ import { useEarlyLocation } from '../hooks/useEarlyLocation';
 import {
   MESSAGING_APP_INSTRUCTION,
   GROUP_MMS_NOTE,
+  buildSosMessage,
   buildMultiRecipientSmsHref,
   buildSingleSmsHref,
   hasValidCoords
@@ -41,9 +43,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenLiveMap,
   onNavigateTab
 }) => {
-  const { location, gpsStatus, refreshLocation } = useEarlyLocation();
+  const { location, gpsStatus, gpsError, refreshLocation, getFreshLocation } = useEarlyLocation();
   const [trackingLink, setTrackingLink] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const [msgCopied, setMsgCopied] = useState(false);
   const [sosTriggered, setSosTriggered] = useState(false);
   const [loadingSos, setLoadingSos] = useState(false);
   const lastLocationPushRef = useRef<number>(0);
@@ -66,22 +69,24 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }).catch(() => {});
   }, [activeIncident?.id, location, gpsStatus]);
 
-  // Instant SOS Trigger on touch/click
+  // Instant SOS Trigger on touch/click: grabs fresh real live GPS (never fake coords) before opening SMS app
   const triggerRealSos = async () => {
     playClickSound();
     playEmergencyAlarm();
     setSosTriggered(true);
     setLoadingSos(true);
-    refreshLocation();
+
+    const freshLocation = await getFreshLocation(5000);
+    const incidentTime = new Date().toISOString();
 
     try {
       const res = await fetch('/api/sos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          latitude: location?.lat ?? null,
-          longitude: location?.lng ?? null,
-          accuracy: location?.accuracy ?? null,
+          latitude: freshLocation?.lat ?? null,
+          longitude: freshLocation?.lng ?? null,
+          accuracy: freshLocation?.accuracy ?? null,
           source: 'Dashboard 3D SOS Button'
         })
       });
@@ -96,7 +101,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       setLoadingSos(false);
     }
 
-    const href = buildMultiRecipientSmsHref(contacts, location);
+    const href = buildMultiRecipientSmsHref(contacts, freshLocation, incidentTime);
     if (href) {
       window.location.href = href;
     }
@@ -132,6 +137,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
       : null);
 
   const smsHref = buildMultiRecipientSmsHref(contacts, effectiveLocation);
+  const smsPreviewMessage = buildSosMessage(
+    effectiveLocation,
+    activeIncident?.timestamp ?? null
+  );
   const locationReady = hasValidCoords(effectiveLocation);
 
   const verifiedContactsCount = contacts.length;
@@ -139,8 +148,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
     ? trackingLink || `${window.location.origin}/track/${activeIncident.trackingToken}`
     : '';
 
-  const mapLat = effectiveLocation?.lat ?? 12.9716;
-  const mapLng = effectiveLocation?.lng ?? 77.5946;
+  const mapLat = effectiveLocation?.lat ?? 20.5937;
+  const mapLng = effectiveLocation?.lng ?? 78.9629;
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6 pb-24 md:pb-12 transition-all duration-300">
@@ -184,7 +193,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     ? `GPS attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)}`
                     : gpsStatus === 'acquiring'
                     ? 'Acquiring GPS location… You can tap below now or wait a second.'
-                    : 'Location unavailable — your SMS message notes this.'}
+                    : gpsError || 'Location unavailable — your SMS message notes this.'}
+                </p>
+              </div>
+
+              {/* Exact SMS Message Preview Box */}
+              <div className="max-w-xl mx-auto bg-black/30 backdrop-blur-md p-3.5 sm:p-4 rounded-2xl border border-white/35 text-left space-y-2 shadow-[0_8px_20px_rgba(0,0,0,0.2)]">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-yellow-300">
+                    SOS Message to Send
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(smsPreviewMessage);
+                      setMsgCopied(true);
+                      setTimeout(() => setMsgCopied(false), 2000);
+                    }}
+                    className="inline-flex items-center space-x-1 bg-white/95 text-[#123B63] px-2.5 py-1 rounded-lg text-[11px] font-bold hover:bg-white transition-colors"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>{msgCopied ? 'Copied!' : 'Copy Message'}</span>
+                  </button>
+                </div>
+                <p className="text-xs sm:text-sm text-white font-medium break-words bg-black/25 rounded-xl p-2.5 border border-white/15">
+                  {smsPreviewMessage}
                 </p>
               </div>
 
@@ -212,8 +245,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-black py-4 sm:py-5 px-6 rounded-2xl text-lg sm:text-2xl transition-all flex items-center justify-center space-x-3 shadow-[0_6px_0_#cbd5e1,0_14px_30px_rgba(0,0,0,0.3)] active:translate-y-1 border-2 border-emerald-300"
                   >
                     <MessageSquare className="w-6 h-6 sm:w-7 sm:h-7 text-emerald-600 shrink-0" />
-                    <span>SEND SOS SMS</span>
+                    <span>SEND SOS SMS (ALL)</span>
                   </a>
+                  <div className="flex flex-wrap justify-center gap-2 pt-0.5">
+                    {contacts.map((contact) => (
+                      <a
+                        key={contact.id}
+                        href={buildSingleSmsHref(
+                          contact.phone,
+                          effectiveLocation,
+                          activeIncident?.timestamp ?? null
+                        )}
+                        onClick={() => playClickSound()}
+                        className="inline-flex items-center space-x-1.5 bg-white/15 hover:bg-white/25 text-white border border-white/40 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>Send to {contact.name}</span>
+                      </a>
+                    ))}
+                  </div>
                   <p className="text-xs font-bold text-yellow-200">
                     {GROUP_MMS_NOTE}
                   </p>
@@ -362,7 +412,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 }`}
               />
             </div>
-            <div>
+            <div className="flex-1 min-w-0">
               <p className="text-xs font-bold text-[#123B63]">
                 {gpsStatus === 'live'
                   ? 'GPS Signal Active'
@@ -375,9 +425,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   ? `${effectiveLocation.lat.toFixed(4)}° N, ${effectiveLocation.lng.toFixed(4)}° E`
                   : gpsStatus === 'acquiring'
                   ? 'Finding location…'
-                  : 'Enable location for coordinates'}
+                  : gpsError || 'Enable location for coordinates'}
               </p>
             </div>
+            {gpsStatus !== 'live' && (
+              <button
+                type="button"
+                onClick={refreshLocation}
+                className="text-[11px] font-bold bg-[#1769AA] hover:bg-[#123B63] text-white px-2.5 py-1 rounded-lg shrink-0"
+              >
+                Retry GPS
+              </button>
+            )}
           </div>
         </div>
 
@@ -407,14 +466,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
             )}
           </div>
 
-          <div className="w-full h-52 sm:h-56 rounded-xl overflow-hidden">
-            <SafetyMap
-              latitude={mapLat}
-              longitude={mapLng}
-              accuracy={effectiveLocation?.accuracy ?? 12}
-              isEmergency={isEmergencyActive}
-              personName={userProfile.name}
-            />
+          <div className="w-full h-52 sm:h-56 rounded-xl overflow-hidden relative">
+            {locationReady ? (
+              <SafetyMap
+                latitude={mapLat}
+                longitude={mapLng}
+                accuracy={effectiveLocation?.accuracy ?? 12}
+                isEmergency={isEmergencyActive}
+                personName={userProfile.name}
+              />
+            ) : (
+              <div className="w-full h-full bg-[#F5F9FF] border border-dashed border-[#DCE7F2] flex flex-col items-center justify-center text-center p-4 space-y-2">
+                <MapPin className="w-7 h-7 text-[#1769AA] opacity-70" />
+                <p className="text-xs font-bold text-[#123B63]">
+                  {gpsStatus === 'acquiring' ? 'Acquiring real live GPS location…' : 'Live GPS Unavailable'}
+                </p>
+                <p className="text-[11px] text-[#718096] max-w-xs">
+                  {gpsError || 'No fake coordinates are shown. Enable Location to display your real position.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={refreshLocation}
+                  className="bg-[#1769AA] hover:bg-[#123B63] text-white px-3 py-1.5 rounded-lg text-xs font-bold"
+                >
+                  Retry GPS
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

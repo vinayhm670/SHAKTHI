@@ -96,10 +96,17 @@ export function buildMultiRecipientSmsHref(
 }
 
 /**
+ * Builds the welcome message text shown when adding a trusted contact.
+ */
+export function buildWelcomeMessage(name: string): string {
+  return `Hi ${name}, I added you as my trusted contact in SHAKTI. You may receive an SOS SMS with my location.`;
+}
+
+/**
  * Builds SMS URI for a single contact (Welcome message on save / Send SMS again).
  */
 export function buildWelcomeSmsHref(phone: string, name: string): string {
-  const welcomeMsg = `Hi ${name}, I added you as my trusted contact in SHAKTI. You may receive an SOS SMS with my location.`;
+  const welcomeMsg = buildWelcomeMessage(name);
   const encodedBody = encodeURIComponent(welcomeMsg);
   if (isIosDevice()) {
     return `sms:/open?addresses=${encodeURIComponent(phone)}&body=${encodedBody}`;

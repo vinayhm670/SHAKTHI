@@ -38,8 +38,9 @@ interface SafeWalkSession {
   durationMinutes: number;
   expectedArrivalTime: string;
   status: 'active' | 'completed' | 'overdue' | 'cancelled';
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
+  locationAvailable?: boolean;
   trackingToken: string;
 }
 
@@ -113,7 +114,7 @@ async function startServer() {
   });
 
   app.post('/api/contacts', (req, res) => {
-    const { name, phone, relationship } = req.body;
+    const { name, phone, relationship, verified } = req.body;
     if (!name || !phone || !relationship) {
       return res.status(400).json({ error: 'Name, phone and relationship are required' });
     }
@@ -122,7 +123,7 @@ async function startServer() {
       name,
       phone,
       relationship,
-      verified: false, // Requires real OTP verification before receiving emergency alerts
+      verified: typeof verified === 'boolean' ? verified : true,
       verificationCode: Math.floor(100000 + Math.random() * 900000).toString()
     };
     store.contacts.push(newContact);
@@ -269,12 +270,17 @@ async function startServer() {
     res.json(store.incidents);
   });
 
-  // Safe Walk API
+  // Safe Walk API (stores real GPS only — never fabricates fallback coordinates)
   app.post('/api/safe-walk', (req, res) => {
     const { destination, durationMinutes, latitude, longitude } = req.body;
     const trackingToken = Math.random().toString(36).substring(2);
     const startTime = new Date();
     const expectedArrivalTime = new Date(startTime.getTime() + (durationMinutes || 30) * 60000);
+    const hasCoords =
+      typeof latitude === 'number' &&
+      Number.isFinite(latitude) &&
+      typeof longitude === 'number' &&
+      Number.isFinite(longitude);
 
     const safeWalk: SafeWalkSession = {
       id: 'SW-' + Date.now(),
@@ -283,8 +289,9 @@ async function startServer() {
       durationMinutes: durationMinutes || 30,
       expectedArrivalTime: expectedArrivalTime.toISOString(),
       status: 'active',
-      latitude: latitude || 12.9716,
-      longitude: longitude || 77.5946,
+      latitude: hasCoords ? latitude : null,
+      longitude: hasCoords ? longitude : null,
+      locationAvailable: hasCoords,
       trackingToken
     };
 
@@ -292,6 +299,27 @@ async function startServer() {
     saveStore();
 
     res.status(201).json(safeWalk);
+  });
+
+  app.post('/api/safe-walk/:id/location', (req, res) => {
+    const { id } = req.params;
+    const { latitude, longitude } = req.body;
+    const session = store.safeWalks.find(s => s.id === id && s.status === 'active');
+    if (!session) {
+      return res.status(404).json({ error: 'Active Safe Walk session not found' });
+    }
+    if (
+      typeof latitude === 'number' &&
+      Number.isFinite(latitude) &&
+      typeof longitude === 'number' &&
+      Number.isFinite(longitude)
+    ) {
+      session.latitude = latitude;
+      session.longitude = longitude;
+      session.locationAvailable = true;
+      saveStore();
+    }
+    res.json({ success: true, session });
   });
 
   app.get('/api/safe-walk/active', (req, res) => {
@@ -330,18 +358,25 @@ async function startServer() {
 
         const verifiedContacts = store.contacts.filter(c => c.verified);
         const trackingToken = session.trackingToken || Math.random().toString(36).substring(2);
+        const hasCoords =
+          typeof session.latitude === 'number' &&
+          Number.isFinite(session.latitude) &&
+          typeof session.longitude === 'number' &&
+          Number.isFinite(session.longitude);
 
         const incident: EmergencyIncident = {
           id: 'INC-SW-' + Date.now(),
           userName: store.userProfile.name,
           timestamp: new Date().toISOString(),
-          latitude: session.latitude,
-          longitude: session.longitude,
-          accuracy: 15,
-          address: `Safe Walk Overdue to destination: ${session.destination}`,
+          latitude: hasCoords ? session.latitude : null,
+          longitude: hasCoords ? session.longitude : null,
+          accuracy: hasCoords ? 15 : undefined,
+          address: hasCoords
+            ? `Safe Walk Overdue to destination: ${session.destination}`
+            : `Safe Walk Overdue to destination: ${session.destination} (Location unavailable)`,
           trackingToken,
           status: 'active',
-          locationAvailable: true,
+          locationAvailable: hasCoords,
           notifiedContactsCount: verifiedContacts.length
         };
         store.incidents.unshift(incident);

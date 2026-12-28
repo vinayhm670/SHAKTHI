@@ -1,10 +1,28 @@
-import React, { useState, useEffect } from 'react';
-import { Navigation, MapPin, CheckCircle, AlertTriangle, ShieldCheck, Play, MessageSquare, PhoneCall } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Navigation,
+  MapPin,
+  CheckCircle,
+  AlertTriangle,
+  ShieldCheck,
+  Play,
+  MessageSquare,
+  PhoneCall,
+  Copy
+} from 'lucide-react';
 import { SafeWalkSession, Contact } from '../types';
 import { SafetyMap } from './SafetyMap';
 import { playClickSound, playEmergencyAlarm, stopEmergencyAlarm } from '../utils/audio';
 import { formatCountdown, getRemainingSeconds } from '../utils/safewalk';
-import { buildMultiRecipientSmsHref, SAFE_WALK_NOTE, MESSAGING_APP_INSTRUCTION } from '../utils/sms';
+import { useEarlyLocation } from '../hooks/useEarlyLocation';
+import {
+  buildSosMessage,
+  buildMultiRecipientSmsHref,
+  buildSingleSmsHref,
+  hasValidCoords,
+  SAFE_WALK_NOTE,
+  MESSAGING_APP_INSTRUCTION
+} from '../utils/sms';
 import confetti from 'canvas-confetti';
 
 interface SafeWalkProps {
@@ -22,12 +40,14 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
   onRefreshData,
   onNavigateTab
 }) => {
+  const { location, gpsStatus, gpsError, refreshLocation, getFreshLocation } = useEarlyLocation();
   const [destination, setDestination] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(30);
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(0);
-  const [coords, setCoords] = useState<{ lat: number; lng: number }>({ lat: 12.9716, lng: 77.5946 });
   const [isOverdueModalOpen, setIsOverdueModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [msgCopied, setMsgCopied] = useState(false);
+  const lastLocationPushRef = useRef<number>(0);
 
   // Sync remaining seconds whenever activeSession changes
   useEffect(() => {
@@ -38,17 +58,22 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
     }
   }, [activeSession]);
 
-  // Get current GPS using watchPosition
+  // Push live GPS updates to backend while Safe Walk session is active (real GPS only)
   useEffect(() => {
-    if ('geolocation' in navigator) {
-      const watchId = navigator.geolocation.watchPosition(
-        (pos) => setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-        (err) => console.warn(err),
-        { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
-      );
-      return () => navigator.geolocation.clearWatch(watchId);
-    }
-  }, []);
+    if (!activeSession || !location || gpsStatus !== 'live') return;
+    const now = Date.now();
+    if (now - lastLocationPushRef.current < 5000) return;
+    lastLocationPushRef.current = now;
+
+    fetch(`/api/safe-walk/${activeSession.id}/location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        latitude: location.lat,
+        longitude: location.lng
+      })
+    }).catch(() => {});
+  }, [activeSession?.id, location, gpsStatus]);
 
   // Countdown timer effect
   useEffect(() => {
@@ -68,6 +93,7 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
 
   const handleOverdueTrigger = async () => {
     try {
+      await getFreshLocation(4000);
       await fetch('/api/safe-walk/check-overdue', { method: 'POST' });
       setIsOverdueModalOpen(true);
       playEmergencyAlarm();
@@ -83,6 +109,8 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
     playClickSound();
     setLoading(true);
 
+    const freshLocation = await getFreshLocation(5000);
+
     try {
       const res = await fetch('/api/safe-walk', {
         method: 'POST',
@@ -90,8 +118,8 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
         body: JSON.stringify({
           destination,
           durationMinutes,
-          latitude: coords.lat,
-          longitude: coords.lng
+          latitude: freshLocation?.lat ?? null,
+          longitude: freshLocation?.lng ?? null
         })
       });
       const session = await res.json();
@@ -134,8 +162,48 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
     }
   };
 
+  // Real live GPS only — never falls back to hardcoded fake coordinates
+  const effectiveLocation =
+    location ??
+    (activeSession &&
+    typeof activeSession.latitude === 'number' &&
+    typeof activeSession.longitude === 'number'
+      ? { lat: activeSession.latitude, lng: activeSession.longitude }
+      : null);
+
+  const locationReady = hasValidCoords(effectiveLocation);
   const verifiedContactsCount = contacts.filter((c) => c.verified).length;
-  const smsHref = buildMultiRecipientSmsHref(contacts, coords);
+  const smsHref = buildMultiRecipientSmsHref(contacts, effectiveLocation);
+  const smsPreviewMessage = buildSosMessage(effectiveLocation);
+
+  const renderGpsMapPanel = (heightClass: string) => (
+    <div className={`w-full ${heightClass} rounded-xl overflow-hidden`}>
+      {locationReady ? (
+        <SafetyMap
+          latitude={effectiveLocation.lat}
+          longitude={effectiveLocation.lng}
+          accuracy={effectiveLocation.accuracy ?? 12}
+        />
+      ) : (
+        <div className="w-full h-full bg-[#F5F9FF] border border-dashed border-[#DCE7F2] flex flex-col items-center justify-center text-center p-4 space-y-2">
+          <MapPin className="w-7 h-7 text-[#1769AA] opacity-70" />
+          <p className="text-xs font-bold text-[#123B63]">
+            {gpsStatus === 'acquiring' ? 'Acquiring real live GPS location…' : 'Live GPS Unavailable'}
+          </p>
+          <p className="text-[11px] text-[#718096] max-w-xs">
+            {gpsError || 'No fake coordinates are shown. Allow Location access to track your real position.'}
+          </p>
+          <button
+            type="button"
+            onClick={refreshLocation}
+            className="bg-[#1769AA] hover:bg-[#123B63] text-white px-3 py-1.5 rounded-lg text-xs font-bold"
+          >
+            Retry GPS
+          </button>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 sm:space-y-8 pb-24 md:pb-12">
@@ -147,8 +215,43 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
           </span>
           <h1 className="text-xl sm:text-2xl font-bold text-[#123B63] mt-1.5">Journey Safety & Countdown</h1>
           <p className="text-xs sm:text-sm text-[#718096]">
-            Set your expected destination and arrival time. If overdue, alert your contacts via SMS.
+            Set your expected destination and arrival time. If overdue, alert your contacts via SMS with your live location.
           </p>
+        </div>
+
+        <div className="flex items-center space-x-2.5 bg-[#F5F9FF] px-3.5 py-2 rounded-xl border border-[#DCE7F2] shrink-0">
+          <span
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+              gpsStatus === 'live'
+                ? 'bg-emerald-500'
+                : gpsStatus === 'acquiring'
+                ? 'bg-amber-500 animate-pulse'
+                : 'bg-red-500'
+            }`}
+          />
+          <div className="text-left">
+            <p className="text-xs font-bold text-[#123B63]">
+              {gpsStatus === 'live'
+                ? 'Live GPS Active'
+                : gpsStatus === 'acquiring'
+                ? 'Acquiring GPS…'
+                : 'GPS Unavailable'}
+            </p>
+            <p className="text-[10px] text-[#718096]">
+              {locationReady
+                ? `${effectiveLocation.lat.toFixed(4)}° N, ${effectiveLocation.lng.toFixed(4)}° E`
+                : 'Waiting for real GPS'}
+            </p>
+          </div>
+          {gpsStatus !== 'live' && (
+            <button
+              type="button"
+              onClick={refreshLocation}
+              className="text-[11px] font-bold bg-[#1769AA] text-white px-2.5 py-1 rounded-lg"
+            >
+              Retry
+            </button>
+          )}
         </div>
       </div>
 
@@ -228,9 +331,7 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
               <h3 className="font-bold text-[#123B63]">Journey Live Route</h3>
               <span className="text-xs text-[#718096]">{verifiedContactsCount} contacts monitoring</span>
             </div>
-            <div className="w-full h-64 sm:h-80 rounded-xl overflow-hidden">
-              <SafetyMap latitude={coords.lat} longitude={coords.lng} />
-            </div>
+            {renderGpsMapPanel('h-64 sm:h-80')}
           </div>
         </div>
       ) : (
@@ -291,7 +392,7 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
                   <span>Automatic Escalation Guard</span>
                 </div>
                 <p className="text-xs text-[#718096]">
-                  If timer expires, {MESSAGING_APP_INSTRUCTION}.
+                  If timer expires, {MESSAGING_APP_INSTRUCTION}. Uses your real live GPS only.
                 </p>
               </div>
 
@@ -301,16 +402,14 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
                 className="w-full bg-[#1769AA] hover:bg-[#123B63] text-white font-bold py-3.5 sm:py-4 rounded-xl shadow-md transition-all flex items-center justify-center space-x-2 text-sm sm:text-base"
               >
                 <Play className="w-5 h-5 fill-current" />
-                <span>START SAFE WALK</span>
+                <span>{loading ? 'ACQUIRING GPS...' : 'START SAFE WALK'}</span>
               </button>
             </form>
           </div>
 
           <div className="lg:col-span-6 bg-white rounded-3xl p-4 sm:p-6 shadow-md border border-[#DCE7F2] space-y-4">
             <h3 className="font-bold text-[#123B63]">Current Location & Radar</h3>
-            <div className="w-full h-64 sm:h-80 rounded-xl overflow-hidden">
-              <SafetyMap latitude={coords.lat} longitude={coords.lng} />
-            </div>
+            {renderGpsMapPanel('h-64 sm:h-80')}
           </div>
         </div>
       )}
@@ -328,19 +427,53 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
               </span>
               <h2 className="text-xl sm:text-2xl font-bold text-[#123B63] mt-2">Journey Overdue</h2>
               <p className="text-xs sm:text-sm text-[#718096] mt-1.5">
-                {SAFE_WALK_NOTE}
+                {locationReady
+                  ? `Live GPS attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)}. ${SAFE_WALK_NOTE}`
+                  : gpsError || SAFE_WALK_NOTE}
               </p>
             </div>
 
-            <div className="space-y-3">
+            <div className="bg-[#F5F9FF] border border-[#DCE7F2] rounded-xl p-3 text-left space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-black uppercase text-[#123B63]">Message to Send</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(smsPreviewMessage);
+                    setMsgCopied(true);
+                    setTimeout(() => setMsgCopied(false), 2000);
+                  }}
+                  className="inline-flex items-center space-x-1 bg-white border border-[#DCE7F2] text-[#1769AA] px-2 py-0.5 rounded-lg text-[10px] font-bold"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>{msgCopied ? 'Copied!' : 'Copy'}</span>
+                </button>
+              </div>
+              <p className="text-xs text-[#172B4D] break-words">{smsPreviewMessage}</p>
+            </div>
+
+            <div className="space-y-2.5">
               <a
                 href={smsHref}
                 onClick={() => playClickSound()}
                 className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-4 px-4 rounded-2xl text-base shadow-lg transition-all flex items-center justify-center space-x-2"
               >
                 <MessageSquare className="w-5 h-5 text-white shrink-0" />
-                <span>SEND SOS SMS</span>
+                <span>SEND SOS SMS (ALL)</span>
               </a>
+              <div className="flex flex-wrap justify-center gap-1.5">
+                {contacts.map((contact) => (
+                  <a
+                    key={contact.id}
+                    href={buildSingleSmsHref(contact.phone, effectiveLocation)}
+                    onClick={() => playClickSound()}
+                    className="inline-flex items-center space-x-1 bg-[#EAF4FF] hover:bg-[#dcebff] text-[#1769AA] px-2.5 py-1.5 rounded-xl text-xs font-bold"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>Send to {contact.name}</span>
+                  </a>
+                ))}
+              </div>
             </div>
 
             <div className="flex space-x-3 pt-2">

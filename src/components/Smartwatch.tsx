@@ -10,7 +10,8 @@ import {
   PhoneCall,
   Play,
   X,
-  MessageSquare
+  MessageSquare,
+  Copy
 } from 'lucide-react';
 import { Contact, EmergencyIncident, SafeWalkSession } from '../types';
 import { playEmergencyAlarm, stopEmergencyAlarm, playClickSound } from '../utils/audio';
@@ -19,6 +20,7 @@ import { useEarlyLocation } from '../hooks/useEarlyLocation';
 import {
   MESSAGING_APP_INSTRUCTION,
   GROUP_MMS_NOTE,
+  buildSosMessage,
   buildMultiRecipientSmsHref,
   buildSingleSmsHref,
   hasValidCoords
@@ -49,7 +51,8 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
   const [watchMode, setWatchMode] = useState<WatchMode>('sos');
   const [loading, setLoading] = useState(false);
   const [sosTriggered, setSosTriggered] = useState(false);
-  const { location, gpsStatus, refreshLocation } = useEarlyLocation();
+  const [msgCopied, setMsgCopied] = useState(false);
+  const { location, gpsStatus, gpsError, refreshLocation, getFreshLocation } = useEarlyLocation();
 
   // Watch Safe Walk creation state
   const [swDestination, setSwDestination] = useState('Home');
@@ -89,23 +92,25 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
     return () => clearInterval(interval);
   }, [activeSafeWalk]);
 
-  // Instant Watch SOS Trigger
+  // Instant Watch SOS Trigger: grabs fresh real live GPS (never fake coords) before opening SMS app
   const triggerWatchSos = async () => {
     playClickSound();
     playEmergencyAlarm();
     setSosTriggered(true);
     setWatchMode('sos');
     setLoading(true);
-    refreshLocation();
+
+    const freshLocation = await getFreshLocation(5000);
+    const incidentTime = new Date().toISOString();
 
     try {
       const res = await fetch('/api/sos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          latitude: location?.lat ?? null,
-          longitude: location?.lng ?? null,
-          accuracy: location?.accuracy ?? null,
+          latitude: freshLocation?.lat ?? null,
+          longitude: freshLocation?.lng ?? null,
+          accuracy: freshLocation?.accuracy ?? null,
           source: 'Smartwatch Interface SOS'
         })
       });
@@ -120,7 +125,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
       setLoading(false);
     }
 
-    const href = buildMultiRecipientSmsHref(contacts, location);
+    const href = buildMultiRecipientSmsHref(contacts, freshLocation, incidentTime);
     if (href) {
       window.location.href = href;
     }
@@ -141,11 +146,12 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
     }
   };
 
-  // Start Safe Walk from Watch
+  // Start Safe Walk from Watch (real live GPS only, never fake coords)
   const startWatchSafeWalk = async () => {
     const dest = swDestination.trim() || 'Home';
     playClickSound();
     setLoading(true);
+    const freshLocation = await getFreshLocation(4000);
     try {
       const res = await fetch('/api/safe-walk', {
         method: 'POST',
@@ -153,8 +159,8 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
         body: JSON.stringify({
           destination: dest,
           durationMinutes: swDuration,
-          latitude: location?.lat ?? 12.9716,
-          longitude: location?.lng ?? 77.5946
+          latitude: freshLocation?.lat ?? null,
+          longitude: freshLocation?.lng ?? null
         })
       });
       if (res.ok) {
@@ -224,6 +230,10 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
       : null);
 
   const smsHref = buildMultiRecipientSmsHref(contacts, effectiveLocation);
+  const smsPreviewMessage = buildSosMessage(
+    effectiveLocation,
+    activeIncident?.timestamp ?? null
+  );
   const locationReady = hasValidCoords(effectiveLocation);
 
   const verifiedCount = contacts.length;
@@ -290,6 +300,24 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
             <p className="text-xs font-black uppercase tracking-wider text-yellow-200">
               {MESSAGING_APP_INSTRUCTION}
             </p>
+            <div className="bg-black/30 rounded-xl p-3 text-left border border-white/20 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-black uppercase text-yellow-200">SOS Message to Send</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(smsPreviewMessage);
+                    setMsgCopied(true);
+                    setTimeout(() => setMsgCopied(false), 2000);
+                  }}
+                  className="inline-flex items-center space-x-1 bg-white text-[#123B63] px-2 py-0.5 rounded-lg text-[10px] font-bold"
+                >
+                  <Copy className="w-3 h-3" />
+                  <span>{msgCopied ? 'Copied!' : 'Copy'}</span>
+                </button>
+              </div>
+              <p className="text-xs text-white break-words">{smsPreviewMessage}</p>
+            </div>
             <p className="text-xs font-bold text-yellow-100 bg-black/20 px-3 py-1.5 rounded-xl border border-white/20">
               Sending to {contacts.length} {contacts.length === 1 ? 'contact' : 'contacts'}: {contacts.map(c => `${c.name} (${c.phone})`).join(', ')}
             </p>
@@ -299,15 +327,41 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
               className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-black py-4 px-5 rounded-2xl text-lg sm:text-xl transition-all flex items-center justify-center space-x-2.5 shadow-[0_5px_0_#cbd5e1,0_10px_24px_rgba(0,0,0,0.28)] active:translate-y-0.5 border-2 border-emerald-300"
             >
               <MessageSquare className="w-6 h-6 text-emerald-600 shrink-0" />
-              <span>SEND SOS SMS</span>
+              <span>SEND SOS SMS (ALL)</span>
             </a>
+            <div className="flex flex-wrap justify-center gap-1.5">
+              {contacts.map((contact) => (
+                <a
+                  key={contact.id}
+                  href={buildSingleSmsHref(
+                    contact.phone,
+                    effectiveLocation,
+                    activeIncident?.timestamp ?? null
+                  )}
+                  onClick={() => playClickSound()}
+                  className="inline-flex items-center space-x-1 bg-white/15 hover:bg-white/25 text-white border border-white/35 px-2.5 py-1 rounded-xl text-[11px] font-bold"
+                >
+                  <MessageSquare className="w-3 h-3" />
+                  <span>Send to {contact.name}</span>
+                </a>
+              ))}
+            </div>
             <p className="text-xs text-red-100">
               {locationReady
                 ? `GPS attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)}`
                 : gpsStatus === 'acquiring'
                 ? 'Acquiring GPS location…'
-                : 'Location unavailable'}
+                : gpsError || 'Location unavailable'}
             </p>
+            {!locationReady && (
+              <button
+                type="button"
+                onClick={refreshLocation}
+                className="bg-white/20 hover:bg-white/30 text-white border border-white/40 px-3 py-1 rounded-lg text-[11px] font-bold"
+              >
+                Retry GPS
+              </button>
+            )}
             <p className="text-[11px] font-bold text-yellow-100">
               {GROUP_MMS_NOTE}
             </p>

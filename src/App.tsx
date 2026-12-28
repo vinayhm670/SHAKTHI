@@ -134,6 +134,7 @@ export default function App() {
             setActiveIncident={setActiveIncident}
             onRefreshData={fetchData}
             onOpenLiveMap={openLiveMap}
+            onNavigateTab={setActiveTab}
           />
         )}
         {activeTab === 'safewalk' && (
@@ -142,6 +143,7 @@ export default function App() {
             activeSession={activeSafeWalk}
             setActiveSession={setActiveSafeWalk}
             onRefreshData={fetchData}
+            onNavigateTab={setActiveTab}
           />
         )}
         {activeTab === 'smartwatch' && (
@@ -153,6 +155,7 @@ export default function App() {
             setActiveSafeWalk={setActiveSafeWalk}
             onOpenLiveMap={openLiveMap}
             onRefreshData={fetchData}
+            onNavigateTab={setActiveTab}
           />
         )}
         {activeTab === 'settings' && (
@@ -161,6 +164,7 @@ export default function App() {
             setUserProfile={setUserProfile}
             contacts={contacts}
             onRefreshContacts={fetchData}
+            onNavigateTab={setActiveTab}
           />
         )}
       </main>

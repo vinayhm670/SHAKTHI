@@ -1,8 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle, Trash2, Plus, Bell, MessageSquare, Edit2, AlertCircle } from 'lucide-react';
+import { CheckCircle, Trash2, Plus, Bell, MessageSquare, Edit2, AlertCircle, Copy } from 'lucide-react';
 import { Contact, UserProfile } from '../types';
 import { playClickSound } from '../utils/audio';
-import { MESSAGING_APP_INSTRUCTION, normalizeIndianPhone, buildWelcomeSmsHref } from '../utils/sms';
+import {
+  MESSAGING_APP_INSTRUCTION,
+  normalizeIndianPhone,
+  buildWelcomeMessage,
+  buildWelcomeSmsHref
+} from '../utils/sms';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsProps {
@@ -37,6 +42,13 @@ export const Settings: React.FC<SettingsProps> = ({
   const [editRelationship, setEditRelationship] = useState('Family');
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingWelcome, setPendingWelcome] = useState<{
+    name: string;
+    phone: string;
+    message: string;
+    href: string;
+  } | null>(null);
+  const [welcomeCopied, setWelcomeCopied] = useState(false);
 
   useEffect(() => {
     setProfileForm(userProfile);
@@ -91,12 +103,20 @@ export const Settings: React.FC<SettingsProps> = ({
         })
       });
       if (res.ok) {
-        const savedName = newContactName;
+        const savedName = newContactName.trim();
+        const welcomeMessage = buildWelcomeMessage(savedName);
+        const welcomeHref = buildWelcomeSmsHref(normalized, savedName);
+        setPendingWelcome({
+          name: savedName,
+          phone: normalized,
+          message: welcomeMessage,
+          href: welcomeHref
+        });
         setNewContactName('');
         setNewContactPhone('');
         setShowAddContact(false);
         onRefreshContacts();
-        window.location.href = buildWelcomeSmsHref(normalized, savedName);
+        window.location.href = welcomeHref;
       }
     } catch (e) {
       console.error(e);
@@ -226,6 +246,54 @@ export const Settings: React.FC<SettingsProps> = ({
               <p className="text-xs font-bold text-[#E53945] bg-red-50 p-3 rounded-xl border border-red-200">
                 {contactError}
               </p>
+            )}
+
+            {/* Welcome SMS Ready Banner after adding a trusted contact */}
+            {pendingWelcome && (
+              <div className="bg-emerald-50 border-2 border-emerald-300 p-4 rounded-2xl space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-black uppercase tracking-wider text-emerald-800">
+                      Trusted Contact Added — Message Ready to Send
+                    </p>
+                    <p className="text-xs text-emerald-900 mt-0.5">
+                      To: <b>{pendingWelcome.name}</b> ({pendingWelcome.phone}) • {MESSAGING_APP_INSTRUCTION}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPendingWelcome(null)}
+                    className="text-xs font-bold text-emerald-800 hover:underline shrink-0"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                <div className="bg-white border border-emerald-200 rounded-xl p-3 text-xs text-[#123B63] font-medium">
+                  {pendingWelcome.message}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href={pendingWelcome.href}
+                    onClick={() => playClickSound()}
+                    className="inline-flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-sm"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" />
+                    <span>Send Welcome SMS</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(pendingWelcome.message);
+                      setWelcomeCopied(true);
+                      setTimeout(() => setWelcomeCopied(false), 2000);
+                    }}
+                    className="inline-flex items-center space-x-1.5 bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 px-3.5 py-2 rounded-xl text-xs font-bold"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{welcomeCopied ? 'Copied!' : 'Copy Message'}</span>
+                  </button>
+                </div>
+              </div>
             )}
 
             {/* Add Contact Form Drawer */}

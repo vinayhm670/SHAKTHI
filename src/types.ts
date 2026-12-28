@@ -28,8 +28,9 @@ export interface SafeWalkSession {
   durationMinutes: number;
   expectedArrivalTime: string;
   status: 'active' | 'completed' | 'overdue' | 'cancelled';
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
+  locationAvailable?: boolean;
   trackingToken: string;
 }
 

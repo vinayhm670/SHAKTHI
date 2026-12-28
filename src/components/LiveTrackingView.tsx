@@ -131,14 +131,21 @@ export const LiveTrackingView: React.FC<LiveTrackingViewProps> = ({ token, onBac
     return () => navigator.geolocation.clearWatch(watchId);
   }, []);
 
-  const targetLat = data?.incident?.latitude ?? data?.safeWalk?.latitude ?? 12.9716;
-  const targetLng = data?.incident?.longitude ?? data?.safeWalk?.longitude ?? 77.5946;
+  const rawLat = data?.incident?.latitude ?? data?.safeWalk?.latitude ?? null;
+  const rawLng = data?.incident?.longitude ?? data?.safeWalk?.longitude ?? null;
+  const hasRealTargetCoords =
+    typeof rawLat === 'number' &&
+    Number.isFinite(rawLat) &&
+    typeof rawLng === 'number' &&
+    Number.isFinite(rawLng);
+  const targetLat = hasRealTargetCoords ? rawLat : 20.5937;
+  const targetLng = hasRealTargetCoords ? rawLng : 78.9629;
   const targetAccuracy = data?.incident?.accuracy ?? 15;
   const lastUpdated = data?.incident?.timestamp ?? data?.timestamp ?? new Date().toISOString();
 
-  // Fetch road route via OSRM when viewer coordinates are available
+  // Fetch road route via OSRM when both viewer and real target coordinates are available
   useEffect(() => {
-    if (!viewerCoords || !data) return;
+    if (!viewerCoords || !data || !hasRealTargetCoords) return;
 
     const controller = new AbortController();
     const profile = travelMode === 'walking' ? 'foot' : 'driving';
