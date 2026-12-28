@@ -21,13 +21,13 @@ interface EmergencyIncident {
   id: string;
   userName: string;
   timestamp: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   accuracy?: number;
   address?: string;
   trackingToken: string;
   status: 'active' | 'resolved';
-  smsStatus: 'pending' | 'submitted' | 'delivered' | 'failed' | 'not_configured';
+  locationAvailable?: boolean;
   notifiedContactsCount: number;
 }
 
@@ -55,8 +55,6 @@ interface DataStore {
     email: string;
     emergencyMessage: string;
     soundAlerts: boolean;
-    msg91AuthKey: string;
-    msg91SenderId: string;
   };
 }
 
@@ -73,9 +71,7 @@ let store: DataStore = {
     phone: '+919876543299',
     email: 'ananya.sharma@example.com',
     emergencyMessage: 'I am in an emergency and need immediate assistance. Please track my live location.',
-    soundAlerts: true,
-    msg91AuthKey: process.env.MSG91_AUTH_KEY || '',
-    msg91SenderId: process.env.MSG91_SENDER_ID || 'SHAKTI'
+    soundAlerts: true
   }
 };
 
@@ -84,9 +80,6 @@ if (fs.existsSync(DATA_FILE)) {
     const raw = fs.readFileSync(DATA_FILE, 'utf-8');
     const parsed = JSON.parse(raw);
     store = { ...store, ...parsed };
-    if (!store.userProfile.msg91AuthKey) {
-      store.userProfile.msg91AuthKey = process.env.MSG91_AUTH_KEY || '';
-    }
   } catch (e) {
     console.error('Error reading data_store.json:', e);
   }
@@ -100,53 +93,6 @@ function saveStore() {
   }
 }
 
-// Helper to send real MSG91 SMS with dual HTTP API and JSON API fallback
-async function sendMsg91Sms(phones: string[], message: string, authKey: string, senderId: string) {
-  try {
-    const cleanPhones = phones.map(p => p.replace(/[^0-9]/g, '')).join(',');
-    
-    // 1. Try MSG91 HTTP API (widest compatibility)
-    const url = `https://api.msg91.com/api/sendhttp.php?authkey=${encodeURIComponent(authKey)}&mobiles=${encodeURIComponent(cleanPhones)}&message=${encodeURIComponent(message)}&sender=${encodeURIComponent(senderId || 'SHAKTI')}&route=4`;
-    
-    const response = await fetch(url, { method: 'GET' });
-    const textResult = await response.text();
-    console.log('[MSG91 HTTP API Response]', textResult);
-
-    const isSuccess = response.ok && !textResult.toLowerCase().includes('error') && !textResult.toLowerCase().includes('invalid');
-    if (isSuccess) {
-      return { success: true, result: textResult };
-    }
-
-    // 2. Fallback to MSG91 v2 JSON API
-    const jsonRes = await fetch('https://api.msg91.com/api/v2/sendsms', {
-      method: 'POST',
-      headers: {
-        'authkey': authKey,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        sender: senderId || 'SHAKTI',
-        route: '4',
-        country: '91',
-        sms: phones.map(p => ({
-          message: message,
-          to: [p.replace(/[^0-9]/g, '')]
-        }))
-      })
-    });
-    const jsonResult = await jsonRes.json().catch(() => ({}));
-    console.log('[MSG91 JSON API Response]', jsonResult);
-    const jsonSuccess = jsonRes.ok && (jsonResult.type === 'success' || jsonResult.status === 'success' || jsonResult.code === '200' || !jsonResult.type);
-    
-    return { success: jsonSuccess || jsonRes.ok, result: jsonResult || textResult };
-  } catch (err) {
-    console.error('MSG91 API dispatch error:', err);
-    return { success: false, error: err };
-  }
-}
-
-
-
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -157,11 +103,9 @@ async function startServer() {
   });
 
   app.get('/api/config-status', (req, res) => {
-    const authKey = store.userProfile.msg91AuthKey || process.env.MSG91_AUTH_KEY || '';
     const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '';
 
     res.json({
-      msg91Configured: authKey.length > 5 && authKey !== 'MY_MSG91_KEY',
       supabaseConfigured: supabaseUrl.length > 5 && supabaseUrl !== 'MY_SUPABASE_URL',
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY')
     });
@@ -210,32 +154,20 @@ async function startServer() {
     res.json({ success: true });
   });
 
-  // Send OTP verification SMS via MSG91
-  app.post('/api/contacts/:id/send-otp', async (req, res) => {
+  // Generate OTP verification code for trusted contact
+  app.post('/api/contacts/:id/send-otp', (req, res) => {
     const { id } = req.params;
     const contact = store.contacts.find(c => c.id === id);
     if (!contact) return res.status(404).json({ error: 'Contact not found' });
-    
+
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     contact.verificationCode = code;
     saveStore();
 
-    const authKey = store.userProfile.msg91AuthKey || process.env.MSG91_AUTH_KEY || '';
-    const message = `SHAKTI Verification Code: ${code}. Enter this code to verify your mobile number as a trusted emergency contact.`;
-
-    let realSmsSent = false;
-    if (authKey && authKey !== 'MY_MSG91_KEY') {
-      const smsRes = await sendMsg91Sms([contact.phone], message, authKey, store.userProfile.msg91SenderId);
-      realSmsSent = smsRes.success;
-    }
-
-    console.log(`[MSG91 SMS OTP] Sending code ${code} to ${contact.phone} (${contact.name}). Real API sent: ${realSmsSent}`);
-    
-    res.json({ 
-      success: true, 
-      message: realSmsSent ? `Real SMS OTP sent to ${contact.phone} via MSG91` : `OTP generated for ${contact.phone} (Configure MSG91 Auth Key in Settings for live carrier SMS)`,
-      realSmsSent,
-      devCode: code 
+    res.json({
+      success: true,
+      message: `Verification code generated for ${contact.phone}. Enter the code below to confirm this trusted contact.`,
+      devCode: code
     });
   });
 
@@ -265,65 +197,30 @@ async function startServer() {
     res.json(store.userProfile);
   });
 
-  // Test SMS API
-  app.post('/api/test-sms', async (req, res) => {
-    const { phone, msg91AuthKey, msg91SenderId } = req.body;
-    const authKey = msg91AuthKey || store.userProfile.msg91AuthKey || process.env.MSG91_AUTH_KEY || '';
-    const senderId = msg91SenderId || store.userProfile.msg91SenderId || 'SHAKTI';
-    if (!authKey || authKey === 'MY_MSG91_KEY') {
-      return res.status(400).json({ success: false, error: 'Please enter a valid MSG91 Auth Key in Settings first.' });
-    }
-    const testPhone = phone || store.userProfile.phone || '919876543210';
-    const message = `SHAKTI Test SMS: Your MSG91 SMS gateway integration is configured successfully!`;
-    const result = await sendMsg91Sms([testPhone], message, authKey, senderId);
-    res.json(result);
-  });
-
-  // Emergency SOS API with Real MSG91 SMS Dispatch
-  app.post('/api/sos', async (req, res) => {
-    const { latitude, longitude, accuracy, address, source } = req.body;
+  // Emergency SOS API (records active emergency incident for live tracking; SMS is sent via user's messaging app)
+  app.post('/api/sos', (req, res) => {
+    const { latitude, longitude, accuracy, address } = req.body;
     const trackingToken = Math.random().toString(36).substring(2) + Math.random().toString(36).substring(2);
-    
+
     const verifiedContacts = store.contacts.filter(c => c.verified);
-    const mapsLink = `https://maps.google.com/?q=${latitude},${longitude}`;
     const trackingLink = `${req.protocol}://${req.get('host')}/track/${trackingToken}`;
-    
-    const message = `SHAKTI EMERGENCY ALERT: ${store.userProfile.name} needs immediate help from ${source || 'SOS'}. Location: ${mapsLink}. Live tracking: ${trackingLink}`;
-
-    let smsStatus: EmergencyIncident['smsStatus'] = 'not_configured';
-
-    const authKey = store.userProfile.msg91AuthKey || process.env.MSG91_AUTH_KEY || '';
-
-    // Real MSG91 SMS Dispatch to all verified contacts
-    if (verifiedContacts.length > 0) {
-      if (authKey && authKey !== 'MY_MSG91_KEY') {
-        const phones = verifiedContacts.map(c => c.phone);
-        const smsResult = await sendMsg91Sms(phones, message, authKey, store.userProfile.msg91SenderId);
-        if (smsResult.success) {
-          smsStatus = 'delivered';
-          console.log(`[MSG91 Real SMS API] Dispatched emergency SMS to ${phones.join(', ')}`);
-        } else {
-          smsStatus = 'failed';
-        }
-      } else {
-        smsStatus = 'submitted';
-        console.log(`[MSG91 Simulated] Emergency SMS dispatched to ${verifiedContacts.map(c => c.phone).join(', ')}: "${message}"`);
-      }
-    } else {
-      smsStatus = 'failed';
-    }
+    const hasCoords =
+      typeof latitude === 'number' &&
+      Number.isFinite(latitude) &&
+      typeof longitude === 'number' &&
+      Number.isFinite(longitude);
 
     const incident: EmergencyIncident = {
       id: 'INC-' + Date.now(),
       userName: store.userProfile.name,
       timestamp: new Date().toISOString(),
-      latitude: latitude || 12.9716,
-      longitude: longitude || 77.5946,
-      accuracy: accuracy || 10,
-      address: address || 'Current GPS Location',
+      latitude: hasCoords ? latitude : null,
+      longitude: hasCoords ? longitude : null,
+      accuracy: typeof accuracy === 'number' && Number.isFinite(accuracy) ? accuracy : undefined,
+      address: address || (hasCoords ? 'Current GPS Location' : 'Location unavailable'),
       trackingToken,
       status: 'active',
-      smsStatus,
+      locationAvailable: hasCoords,
       notifiedContactsCount: verifiedContacts.length
     };
 
@@ -437,24 +334,6 @@ async function startServer() {
 
         const verifiedContacts = store.contacts.filter(c => c.verified);
         const trackingToken = session.trackingToken || Math.random().toString(36).substring(2);
-        const mapsLink = `https://maps.google.com/?q=${session.latitude},${session.longitude}`;
-        const message = `SHAKTI SAFE WALK ALERT: ${store.userProfile.name} has not confirmed safe arrival to ${session.destination}. Last known location: ${mapsLink}.`;
-
-        let smsStatus: EmergencyIncident['smsStatus'] = 'failed';
-        const authKey = store.userProfile.msg91AuthKey || process.env.MSG91_AUTH_KEY || '';
-        if (verifiedContacts.length > 0) {
-          if (authKey && authKey !== 'MY_MSG91_KEY') {
-            const smsRes = await sendMsg91Sms(
-              verifiedContacts.map(c => c.phone),
-              message,
-              authKey,
-              store.userProfile.msg91SenderId
-            );
-            smsStatus = smsRes.success ? 'delivered' : 'failed';
-          } else {
-            smsStatus = 'submitted';
-          }
-        }
 
         const incident: EmergencyIncident = {
           id: 'INC-SW-' + Date.now(),
@@ -466,7 +345,7 @@ async function startServer() {
           address: `Safe Walk Overdue to destination: ${session.destination}`,
           trackingToken,
           status: 'active',
-          smsStatus,
+          locationAvailable: true,
           notifiedContactsCount: verifiedContacts.length
         };
         store.incidents.unshift(incident);

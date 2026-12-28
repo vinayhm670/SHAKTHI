@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { User, Phone, Shield, CheckCircle, Trash2, Edit2, Plus, Key, Bell, Check, AlertCircle, RefreshCw } from 'lucide-react';
-import { Contact, UserProfile, ConfigStatus } from '../types';
+import { CheckCircle, Trash2, Plus, Bell, MessageSquare } from 'lucide-react';
+import { Contact, UserProfile } from '../types';
 import { playClickSound } from '../utils/audio';
+import { DEFAULT_SOS_PHONE, MESSAGING_APP_INSTRUCTION } from '../utils/sms';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsProps {
@@ -18,7 +19,6 @@ export const Settings: React.FC<SettingsProps> = ({
   onRefreshContacts
 }) => {
   const [profileForm, setProfileForm] = useState(userProfile);
-  const [configStatus, setConfigStatus] = useState<ConfigStatus | null>(null);
   const [profileSaved, setProfileSaved] = useState(false);
 
   // New Contact form state
@@ -34,46 +34,10 @@ export const Settings: React.FC<SettingsProps> = ({
   const [otpError, setOtpError] = useState('');
   const [devOtpHint, setDevOtpHint] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [testSmsStatus, setTestSmsStatus] = useState<string | null>(null);
-  const [testSmsLoading, setTestSmsLoading] = useState(false);
-
-  const handleTestSms = async () => {
-    playClickSound();
-    setTestSmsLoading(true);
-    setTestSmsStatus(null);
-    try {
-      const res = await fetch('/api/test-sms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone: profileForm.phone,
-          msg91AuthKey: profileForm.msg91AuthKey,
-          msg91SenderId: profileForm.msg91SenderId
-        })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setTestSmsStatus('✓ Test SMS sent successfully to your mobile via MSG91!');
-      } else {
-        setTestSmsStatus(`✗ MSG91 Error: ${data.error || JSON.stringify(data.result)}`);
-      }
-    } catch (e) {
-      setTestSmsStatus('✗ Failed to connect to SMS API.');
-    } finally {
-      setTestSmsLoading(false);
-    }
-  };
 
   useEffect(() => {
     setProfileForm(userProfile);
   }, [userProfile]);
-
-  useEffect(() => {
-    fetch('/api/config-status')
-      .then(res => res.json())
-      .then(data => setConfigStatus(data))
-      .catch(e => console.error(e));
-  }, []);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,9 +102,9 @@ export const Settings: React.FC<SettingsProps> = ({
       const data = await res.json();
       if (data.success) {
         setVerifyingContactId(contactId);
-        setOtpMessage(data.message || 'OTP sent successfully via MSG91 SMS.');
+        setOtpMessage(data.message || 'Verification code generated.');
         if (data.devCode) {
-          setDevOtpHint(`[Dev Mode Verification Code]: ${data.devCode}`);
+          setDevOtpHint(`Verification Code: ${data.devCode}`);
         }
       }
     } catch (e) {
@@ -199,7 +163,7 @@ export const Settings: React.FC<SettingsProps> = ({
             <div className="flex justify-between items-center">
               <div>
                 <h2 className="text-xl font-bold text-[#123B63]">Trusted Contacts</h2>
-                <p className="text-xs text-[#718096]">Only verified contacts receive emergency SMS and WhatsApp alerts.</p>
+                <p className="text-xs text-[#718096]">Manage your verified emergency contacts for quick reference.</p>
               </div>
               <button
                 onClick={() => { playClickSound(); setShowAddContact(!showAddContact); }}
@@ -377,26 +341,31 @@ export const Settings: React.FC<SettingsProps> = ({
             )}
           </div>
 
-          {/* Integration Status Card */}
+          {/* Emergency SMS Setup Card */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-md border border-[#DCE7F2] space-y-4">
-            <h2 className="text-xl font-bold text-[#123B63]">SMS Integration Status</h2>
+            <h2 className="text-xl font-bold text-[#123B63]">Emergency SMS Setup</h2>
             <p className="text-xs text-[#718096]">
-              Configured via secure environment variables (`MSG91_AUTH_KEY`).
+              When you tap SOS on the Dashboard or Smartwatch, SHAKTI prepares an emergency SMS with your current GPS location in your phone's messaging app. {MESSAGING_APP_INSTRUCTION}.
             </p>
 
-            <div className="grid grid-cols-1 gap-3 pt-2">
-              <div className="p-4 bg-[#F5F9FF] rounded-2xl border border-[#DCE7F2] flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-bold text-[#123B63]">MSG91 SMS Gateway</p>
-                  <p className="text-[11px] text-[#718096]">Indian DLT compliant</p>
-                </div>
-                {configStatus?.msg91Configured ? (
-                  <span className="text-xs bg-emerald-100 text-emerald-700 font-bold px-2.5 py-1 rounded-full">Active</span>
-                ) : (
-                  <span className="text-xs bg-amber-100 text-amber-700 font-bold px-2.5 py-1 rounded-full">Simulated</span>
-                )}
+            <div className="p-4 bg-[#F5F9FF] rounded-2xl border border-[#DCE7F2] flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-[#123B63]">Phone Messaging App</p>
+                <p className="text-[11px] text-[#718096]">Recipient: {DEFAULT_SOS_PHONE}</p>
               </div>
+              <span className="text-xs bg-emerald-100 text-emerald-700 font-bold px-2.5 py-1 rounded-full shrink-0">
+                Ready
+              </span>
             </div>
+
+            <a
+              href={`sms:${DEFAULT_SOS_PHONE}?body=${encodeURIComponent('SOS! I need help. My location is unavailable.')}`}
+              onClick={() => playClickSound()}
+              className="w-full bg-[#1769AA] hover:bg-[#123B63] text-white font-semibold py-2.5 px-4 rounded-xl text-xs transition-colors flex items-center justify-center space-x-1.5 shadow-sm"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Open Messaging App</span>
+            </a>
           </div>
         </div>
 
@@ -444,65 +413,6 @@ export const Settings: React.FC<SettingsProps> = ({
                   onChange={(e) => setProfileForm({ ...profileForm, emergencyMessage: e.target.value })}
                   className="w-full mt-1 px-3 py-2.5 rounded-xl border border-[#DCE7F2] text-sm bg-white"
                 />
-              </div>
-
-              <div className="border-t border-[#DCE7F2] pt-4 space-y-3">
-                <div className="flex items-center space-x-2">
-                  <Key className="w-4 h-4 text-[#1769AA]" />
-                  <span className="text-sm font-bold text-[#123B63]">MSG91 SMS Gateway Credentials</span>
-                </div>
-                <p className="text-xs text-[#718096]">Enter your MSG91 Auth Key to send live real SMS messages to mobile phones.</p>
-
-                <div>
-                  <label className="text-xs font-semibold text-[#718096]">MSG91 Auth Key</label>
-                  <input
-                    type="password"
-                    value={profileForm.msg91AuthKey || ''}
-                    onChange={(e) => setProfileForm({ ...profileForm, msg91AuthKey: e.target.value })}
-                    placeholder="Enter MSG91 Auth Key"
-                    className="w-full mt-1 px-3 py-2.5 rounded-xl border border-[#DCE7F2] text-sm bg-white font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-[#718096]">MSG91 Sender ID (e.g. SHAKTI)</label>
-                  <input
-                    type="text"
-                    value={profileForm.msg91SenderId || ''}
-                    onChange={(e) => setProfileForm({ ...profileForm, msg91SenderId: e.target.value })}
-                    placeholder="SHAKTI"
-                    className="w-full mt-1 px-3 py-2.5 rounded-xl border border-[#DCE7F2] text-sm bg-white"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleTestSms}
-                  disabled={testSmsLoading}
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-xs transition-colors flex items-center justify-center space-x-1.5 shadow-sm mt-2"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>{testSmsLoading ? 'Sending Test SMS...' : 'Test SMS Gateway Now'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    const testMsg = `SHAKTI Test SMS: Emergency safety platform is active and ready.`;
-                    window.location.href = `sms:?body=${encodeURIComponent(testMsg)}`;
-                  }}
-                  className="w-full bg-[#1769AA] hover:bg-[#123B63] text-white font-semibold py-2.5 rounded-xl text-xs transition-colors flex items-center justify-center space-x-1.5 shadow-sm mt-1.5"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  <span>Send via Phone's Native SMS App (100% Reliable)</span>
-                </button>
-
-                {testSmsStatus && (
-                  <p className={`text-xs font-semibold text-center mt-1.5 ${testSmsStatus.startsWith('✓') ? 'text-emerald-600' : 'text-red-600'}`}>
-                    {testSmsStatus}
-                  </p>
-                )}
               </div>
 
               <div className="flex items-center justify-between pt-2">

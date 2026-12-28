@@ -11,13 +11,13 @@ export interface EmergencyIncident {
   id: string;
   userName: string;
   timestamp: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   accuracy?: number;
   address?: string;
   trackingToken: string;
   status: 'active' | 'resolved';
-  smsStatus: 'pending' | 'submitted' | 'delivered' | 'failed' | 'not_configured';
+  locationAvailable?: boolean;
   notifiedContactsCount: number;
 }
 
@@ -39,13 +39,9 @@ export interface UserProfile {
   email: string;
   emergencyMessage: string;
   soundAlerts: boolean;
-  msg91AuthKey?: string;
-  msg91SenderId?: string;
 }
 
 export interface ConfigStatus {
-  msg91Configured: boolean;
   supabaseConfigured: boolean;
   geminiConfigured: boolean;
 }
-

@@ -3,9 +3,7 @@ import {
   ShieldAlert,
   MapPin,
   CheckCircle,
-  AlertTriangle,
   PhoneCall,
-  Check,
   ArrowRight,
   Navigation,
   MessageSquare
@@ -13,6 +11,13 @@ import {
 import { Contact, EmergencyIncident, UserProfile } from '../types';
 import { playEmergencyAlarm, stopEmergencyAlarm, playClickSound } from '../utils/audio';
 import { SafetyMap } from './SafetyMap';
+import { useEarlyLocation } from '../hooks/useEarlyLocation';
+import {
+  DEFAULT_SOS_PHONE,
+  MESSAGING_APP_INSTRUCTION,
+  buildSosSmsHref,
+  hasValidCoords
+} from '../utils/sms';
 
 interface DashboardProps {
   userProfile: UserProfile;
@@ -31,44 +36,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onRefreshData,
   onOpenLiveMap
 }) => {
-  const [coords, setCoords] = useState<{ lat: number; lng: number; accuracy: number }>({
-    lat: 12.9716,
-    lng: 77.5946,
-    accuracy: 12
-  });
-  const [gpsStatus, setGpsStatus] = useState<'acquiring' | 'live' | 'error'>('acquiring');
+  const { location, gpsStatus, refreshLocation } = useEarlyLocation();
   const [trackingLink, setTrackingLink] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const [sosTriggered, setSosTriggered] = useState(false);
   const [loadingSos, setLoadingSos] = useState(false);
   const lastLocationPushRef = useRef<number>(0);
 
-  // Get real GPS location
-  useEffect(() => {
-    if ('geolocation' in navigator) {
-      const watchId = navigator.geolocation.watchPosition(
-        (position) => {
-          setCoords({
-            lat: position.coords.latitude,
-            lng: position.coords.longitude,
-            accuracy: position.coords.accuracy
-          });
-          setGpsStatus('live');
-        },
-        (error) => {
-          console.warn('Geolocation warning or permission denied:', error);
-          setGpsStatus('error');
-        },
-        { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
-      );
-      return () => navigator.geolocation.clearWatch(watchId);
-    } else {
-      setGpsStatus('error');
-    }
-  }, []);
-
   // Push live GPS updates to backend while SOS incident is active
   useEffect(() => {
-    if (!activeIncident || gpsStatus !== 'live') return;
+    if (!activeIncident || !location || gpsStatus !== 'live') return;
     const now = Date.now();
     if (now - lastLocationPushRef.current < 4000) return;
     lastLocationPushRef.current = now;
@@ -77,27 +54,29 @@ export const Dashboard: React.FC<DashboardProps> = ({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        latitude: coords.lat,
-        longitude: coords.lng,
-        accuracy: coords.accuracy
+        latitude: location.lat,
+        longitude: location.lng,
+        accuracy: location.accuracy
       })
     }).catch(() => {});
-  }, [activeIncident?.id, coords.lat, coords.lng, coords.accuracy, gpsStatus]);
+  }, [activeIncident?.id, location, gpsStatus]);
 
   // Instant SOS Trigger on touch/click
   const triggerRealSos = async () => {
     playClickSound();
     playEmergencyAlarm();
+    setSosTriggered(true);
     setLoadingSos(true);
+    refreshLocation();
 
     try {
       const res = await fetch('/api/sos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          latitude: coords.lat,
-          longitude: coords.lng,
-          accuracy: coords.accuracy,
+          latitude: location?.lat ?? null,
+          longitude: location?.lng ?? null,
+          accuracy: location?.accuracy ?? null,
           source: 'Dashboard 3D SOS Button'
         })
       });
@@ -107,30 +86,51 @@ export const Dashboard: React.FC<DashboardProps> = ({
         setTrackingLink(data.trackingLink);
       }
     } catch (err) {
-      console.error('Failed to trigger SOS:', err);
+      console.error('Failed to record SOS incident:', err);
     } finally {
       setLoadingSos(false);
     }
   };
 
   const resolveIncident = async () => {
-    if (!activeIncident) return;
     playClickSound();
+    stopEmergencyAlarm();
+    const incidentId = activeIncident?.id;
+    setSosTriggered(false);
+    setActiveIncident(null);
+    setTrackingLink('');
+    if (!incidentId) return;
     try {
-      await fetch(`/api/sos/${activeIncident.id}/resolve`, { method: 'POST' });
-      stopEmergencyAlarm();
-      setActiveIncident(null);
-      setTrackingLink('');
+      await fetch(`/api/sos/${incidentId}/resolve`, { method: 'POST' });
       onRefreshData();
     } catch (err) {
       console.error('Error resolving incident:', err);
     }
   };
 
+  const isEmergencyActive = Boolean(activeIncident) || sosTriggered;
+  const effectiveLocation =
+    location ??
+    (activeIncident &&
+    activeIncident.latitude !== null &&
+    activeIncident.longitude !== null
+      ? {
+          lat: activeIncident.latitude,
+          lng: activeIncident.longitude,
+          accuracy: activeIncident.accuracy
+        }
+      : null);
+
+  const smsHref = buildSosSmsHref(effectiveLocation, DEFAULT_SOS_PHONE);
+  const locationReady = hasValidCoords(effectiveLocation);
+
   const verifiedContactsCount = contacts.filter((c) => c.verified).length;
   const resolvedTrackingUrl = activeIncident
     ? trackingLink || `${window.location.origin}/track/${activeIncident.trackingToken}`
     : '';
+
+  const mapLat = effectiveLocation?.lat ?? 12.9716;
+  const mapLng = effectiveLocation?.lng ?? 77.5946;
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6 pb-24 md:pb-12 transition-all duration-300">
@@ -138,7 +138,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         <div
           className={`lg:col-span-12 rounded-3xl p-5 sm:p-10 border flex flex-col items-center justify-center text-center relative overflow-hidden transition-all duration-500 ${
-            activeIncident
+            isEmergencyActive
               ? 'bg-gradient-to-br from-red-600 via-[#E53945] to-red-900 text-white border-red-200/80 shakti-red-lighting'
               : 'bg-white border-[#DCE7F2] shadow-[0_14px_34px_rgba(18,59,99,0.08)]'
           }`}
@@ -146,18 +146,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
           {/* Ambient Simple Red Lighting Glow Layer */}
           <div
             className={`absolute inset-0 pointer-events-none transition-opacity duration-500 ${
-              activeIncident ? 'opacity-100' : 'opacity-40'
+              isEmergencyActive ? 'opacity-100' : 'opacity-40'
             }`}
             style={{
-              background: activeIncident
+              background: isEmergencyActive
                 ? 'radial-gradient(circle at 50% 35%, rgba(255, 110, 110, 0.38), rgba(185, 28, 28, 0.15) 55%, transparent 80%)'
                 : 'radial-gradient(circle at 50% 45%, rgba(229, 57, 69, 0.12), transparent 65%)'
             }}
           />
 
-          {activeIncident ? (
-            /* Active Emergency State Panel with Red Ambient Lighting */
-            <div className="z-10 w-full space-y-4 sm:space-y-6 text-white py-1 sm:py-2">
+          {isEmergencyActive ? (
+            /* Active Emergency State Panel with large SEND SOS SMS link */
+            <div className="z-10 w-full space-y-4 sm:space-y-5 text-white py-1 sm:py-2">
               <div className="w-16 h-16 sm:w-20 sm:h-20 bg-white/20 rounded-2xl flex items-center justify-center mx-auto text-white shadow-[0_10px_24px_rgba(0,0,0,0.25),inset_0_2px_4px_rgba(255,255,255,0.5)] border border-white/50">
                 <ShieldAlert className="w-9 h-9 sm:w-11 sm:h-11 animate-pulse" />
               </div>
@@ -167,77 +167,72 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   EMERGENCY ALERT ACTIVE
                 </span>
                 <h2 className="text-2xl sm:text-4xl font-black mt-2.5 text-white tracking-tight drop-shadow-md">
-                  HELP IS ON THE WAY
+                  {MESSAGING_APP_INSTRUCTION}
                 </h2>
-                <p className="text-xs sm:text-sm text-red-100 mt-1 max-w-lg mx-auto">
-                  Notified {activeIncident.notifiedContactsCount} trusted contact(s) via SMS with live GPS tracking.
+                <p className="text-xs sm:text-sm text-red-100 mt-1.5 max-w-lg mx-auto">
+                  {locationReady
+                    ? `GPS location attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)}`
+                    : gpsStatus === 'acquiring'
+                    ? 'Acquiring GPS location… You can tap below now or wait a second.'
+                    : 'Location is unavailable — your SMS message notes this.'}
                 </p>
               </div>
 
-              {/* Status breakdown grid */}
-              <div className="max-w-xs mx-auto text-left">
-                <div className="bg-black/25 backdrop-blur-md p-3.5 rounded-xl border border-white/25 shadow-inner text-center">
-                  <p className="text-[11px] sm:text-xs text-red-200">SMS Dispatch Status</p>
-                  <p className="text-xs sm:text-sm font-bold text-white flex items-center justify-center mt-1">
-                    <Check className="w-4 h-4 text-emerald-300 mr-1.5 shrink-0" />
-                    {activeIncident.smsStatus.toUpperCase()}
-                  </p>
-                </div>
+              {/* Large Primary SEND SOS SMS Link */}
+              <div className="max-w-xl mx-auto space-y-2.5">
+                <a
+                  href={smsHref}
+                  onClick={() => playClickSound()}
+                  className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-black py-4 sm:py-5 px-6 rounded-2xl text-lg sm:text-2xl transition-all flex items-center justify-center space-x-3 shadow-[0_6px_0_#cbd5e1,0_14px_30px_rgba(0,0,0,0.3)] active:translate-y-1 border-2 border-emerald-300"
+                >
+                  <MessageSquare className="w-6 h-6 sm:w-7 sm:h-7 text-emerald-600 shrink-0" />
+                  <span>SEND SOS SMS</span>
+                </a>
+                <p className="text-xs sm:text-sm font-bold text-yellow-200">
+                  {MESSAGING_APP_INSTRUCTION} ({DEFAULT_SOS_PHONE})
+                </p>
               </div>
 
               {/* Shared Live Map Link + Clickable Direction Arrow */}
-              <div className="bg-black/30 backdrop-blur-md p-3.5 sm:p-4 rounded-2xl border border-white/35 max-w-xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.25)]">
-                <div className="text-left overflow-hidden flex-1 min-w-0">
-                  <p className="text-xs font-bold text-yellow-300 flex items-center space-x-1.5">
-                    <Navigation className="w-3.5 h-3.5 shrink-0" />
-                    <span>Live Map & Directions Link</span>
-                  </p>
-                  <p className="text-xs text-white/95 truncate mt-0.5">{resolvedTrackingUrl}</p>
+              {activeIncident && (
+                <div className="bg-black/30 backdrop-blur-md p-3.5 sm:p-4 rounded-2xl border border-white/35 max-w-xl mx-auto flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.25)]">
+                  <div className="text-left overflow-hidden flex-1 min-w-0">
+                    <p className="text-xs font-bold text-yellow-300 flex items-center space-x-1.5">
+                      <Navigation className="w-3.5 h-3.5 shrink-0" />
+                      <span>Live Map & Directions Link</span>
+                    </p>
+                    <p className="text-xs text-white/95 truncate mt-0.5">{resolvedTrackingUrl}</p>
+                  </div>
+
+                  <div className="flex items-center justify-end space-x-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(resolvedTrackingUrl);
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 2000);
+                      }}
+                      className="bg-white/95 text-[#123B63] px-3 py-2 rounded-xl text-xs font-bold hover:bg-white transition-colors shadow-sm"
+                    >
+                      {copied ? 'Copied!' : 'Copy'}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Open live map and directions"
+                      title="Open live map with direction and live location"
+                      onClick={() => {
+                        playClickSound();
+                        onOpenLiveMap(activeIncident.trackingToken);
+                      }}
+                      className="inline-flex items-center space-x-1.5 bg-gradient-to-b from-[#1e88e5] to-[#123B63] hover:from-[#1769AA] hover:to-[#0d2b49] text-white px-3.5 py-2 rounded-xl text-xs font-black shadow-[0_4px_0_#0a2239,0_6px_14px_rgba(0,0,0,0.3)] active:translate-y-0.5 transition-all border border-white/30"
+                    >
+                      <span>Live Map</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
-
-                <div className="flex items-center justify-end space-x-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(resolvedTrackingUrl);
-                      setCopied(true);
-                      setTimeout(() => setCopied(false), 2000);
-                    }}
-                    className="bg-white/95 text-[#123B63] px-3 py-2 rounded-xl text-xs font-bold hover:bg-white transition-colors shadow-sm"
-                  >
-                    {copied ? 'Copied!' : 'Copy'}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Open live map and directions"
-                    title="Open live map with direction and live location"
-                    onClick={() => {
-                      playClickSound();
-                      onOpenLiveMap(activeIncident.trackingToken);
-                    }}
-                    className="inline-flex items-center space-x-1.5 bg-gradient-to-b from-[#1e88e5] to-[#123B63] hover:from-[#1769AA] hover:to-[#0d2b49] text-white px-3.5 py-2 rounded-xl text-xs font-black shadow-[0_4px_0_#0a2239,0_6px_14px_rgba(0,0,0,0.3)] active:translate-y-0.5 transition-all border border-white/30"
-                  >
-                    <span>Live Map</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="max-w-xl mx-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    playClickSound();
-                    const emergencyText = `SHAKTI EMERGENCY ALERT: I need immediate help! Track my live location: ${resolvedTrackingUrl}`;
-                    window.location.href = `sms:?body=${encodeURIComponent(emergencyText)}`;
-                  }}
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-2xl text-xs sm:text-sm transition-colors flex items-center justify-center space-x-2 shadow-lg border border-emerald-400"
-                >
-                  <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5" />
-                  <span>Send Real SMS via Phone's Native App (100% Guaranteed)</span>
-                </button>
-              </div>
+              )}
 
               {/* Resolve / I Am Safe & Call 112 */}
               <div className="pt-1 flex flex-col sm:flex-row justify-center gap-2.5 sm:gap-3">
@@ -269,7 +264,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   Emergency SOS Panic Button
                 </h1>
                 <p className="text-xs sm:text-sm text-[#718096] max-w-md mx-auto">
-                  Tap the 3D red button to send emergency alerts and share your live location map.
+                  Tap the red SOS button to prepare your emergency SMS with your live GPS location.
                 </p>
               </div>
 
@@ -298,15 +293,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       SOS
                     </span>
                     <span className="text-[11px] sm:text-sm font-black tracking-widest mt-1 opacity-95 uppercase drop-shadow">
-                      {loadingSos ? 'SENDING...' : 'TOUCH INSTANT'}
+                      {loadingSos ? 'ACTIVATING...' : 'TOUCH INSTANT'}
                     </span>
                   </button>
                 </div>
               </div>
 
               <div className="bg-red-50 border border-red-200 p-2.5 sm:p-3 rounded-xl max-w-md mx-auto flex items-center justify-center space-x-2 text-xs font-bold text-[#E53945]">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>Direct SMS & live map dispatch to {verifiedContactsCount} trusted contact(s).</span>
+                <MessageSquare className="w-4 h-4 shrink-0" />
+                <span>Opens your messaging app with emergency SMS to {DEFAULT_SOS_PHONE}.</span>
               </div>
             </div>
           )}
@@ -319,7 +314,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div>
             <h3 className="text-base sm:text-lg font-bold text-[#123B63]">Hello, {userProfile.name}</h3>
             <p className="text-xs text-[#718096]">
-              Your safety network is active. {verifiedContactsCount} verified trusted contact(s) ready.
+              Your safety network is ready. {verifiedContactsCount} verified trusted contact(s) saved.
             </p>
           </div>
 
@@ -349,7 +344,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   : 'GPS Unavailable'}
               </p>
               <p className="text-[10px] text-[#718096]">
-                {coords.lat.toFixed(4)}° N, {coords.lng.toFixed(4)}° E
+                {locationReady
+                  ? `${effectiveLocation.lat.toFixed(4)}° N, ${effectiveLocation.lng.toFixed(4)}° E`
+                  : gpsStatus === 'acquiring'
+                  ? 'Finding your location…'
+                  : 'Enable location for map coordinates'}
               </p>
             </div>
           </div>
@@ -383,10 +382,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           <div className="w-full h-52 sm:h-56 rounded-xl overflow-hidden">
             <SafetyMap
-              latitude={coords.lat}
-              longitude={coords.lng}
-              accuracy={coords.accuracy}
-              isEmergency={Boolean(activeIncident)}
+              latitude={mapLat}
+              longitude={mapLng}
+              accuracy={effectiveLocation?.accuracy ?? 12}
+              isEmergency={isEmergencyActive}
               personName={userProfile.name}
             />
           </div>
@@ -396,7 +395,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex justify-between items-center">
             <h3 className="font-bold text-[#123B63]">Added Trusted Contacts</h3>
             <span className="text-xs font-bold text-[#1769AA]">
-              {verifiedContactsCount} Ready for SMS
+              {verifiedContactsCount} Verified
             </span>
           </div>
 

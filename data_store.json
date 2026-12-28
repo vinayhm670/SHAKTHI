@@ -32,6 +32,44 @@
   ],
   "incidents": [
     {
+      "id": "INC-1798450146377",
+      "userName": "Ananya Sharma",
+      "timestamp": "2026-12-28T09:29:06.377Z",
+      "latitude": null,
+      "longitude": null,
+      "address": "Location unavailable",
+      "trackingToken": "oz5rnkkuw586rynquv1b48",
+      "status": "resolved",
+      "locationAvailable": false,
+      "notifiedContactsCount": 3
+    },
+    {
+      "id": "INC-1798450097425",
+      "userName": "Ananya Sharma",
+      "timestamp": "2026-12-28T09:28:17.425Z",
+      "latitude": 14.4517687,
+      "longitude": 75.9161098,
+      "accuracy": 12,
+      "address": "Current GPS Location",
+      "trackingToken": "504t78s2fhc6s9g3qp1wyv",
+      "status": "resolved",
+      "locationAvailable": true,
+      "notifiedContactsCount": 3
+    },
+    {
+      "id": "INC-1798450079555",
+      "userName": "Ananya Sharma",
+      "timestamp": "2026-12-28T09:27:59.597Z",
+      "latitude": 14.4517687,
+      "longitude": 75.9161098,
+      "accuracy": 12,
+      "address": "Current GPS Location",
+      "trackingToken": "0cd6drzfswu8cgz6342062",
+      "status": "resolved",
+      "locationAvailable": true,
+      "notifiedContactsCount": 3
+    },
+    {
       "id": "INC-1797500932900",
       "userName": "Ananya Sharma",
       "timestamp": "2026-12-17T09:48:52.900Z",
@@ -41,8 +79,6 @@
       "address": "Current GPS Location",
       "trackingToken": "kjex10bjmrhcxz5xl8xs59",
       "status": "resolved",
-      "smsStatus": "submitted",
-      "whatsappStatus": "submitted",
       "notifiedContactsCount": 3
     },
     {
@@ -55,8 +91,6 @@
       "address": "Current GPS Location",
       "trackingToken": "bnuy01uch1ndpkvz7fygd5",
       "status": "resolved",
-      "smsStatus": "submitted",
-      "whatsappStatus": "submitted",
       "notifiedContactsCount": 3
     },
     {
@@ -69,8 +103,6 @@
       "address": "Current GPS Location",
       "trackingToken": "2c00z93qge43nda7rthg96",
       "status": "resolved",
-      "smsStatus": "submitted",
-      "whatsappStatus": "submitted",
       "notifiedContactsCount": 3
     },
     {
@@ -83,8 +115,6 @@
       "address": "Current GPS Location",
       "trackingToken": "gqlaazy3t8ewljsfh8ws6",
       "status": "resolved",
-      "smsStatus": "submitted",
-      "whatsappStatus": "submitted",
       "notifiedContactsCount": 3
     },
     {
@@ -97,8 +127,6 @@
       "address": "Current GPS Location",
       "trackingToken": "60py67qcwpjlu8szwc57jj",
       "status": "resolved",
-      "smsStatus": "submitted",
-      "whatsappStatus": "submitted",
       "notifiedContactsCount": 3
     },
     {
@@ -111,8 +139,6 @@
       "address": "Current GPS Location",
       "trackingToken": "g5jxne8ecz3jzktxa9rps",
       "status": "resolved",
-      "smsStatus": "submitted",
-      "whatsappStatus": "submitted",
       "notifiedContactsCount": 3
     },
     {
@@ -125,8 +151,6 @@
       "address": "Current GPS Location",
       "trackingToken": "8grr5vqp2dh14x86g2oj9z",
       "status": "resolved",
-      "smsStatus": "submitted",
-      "whatsappStatus": "submitted",
       "notifiedContactsCount": 2
     },
     {
@@ -139,8 +163,6 @@
       "address": "Current GPS Location",
       "trackingToken": "3a4i2p0c54rmdmzge6soeg",
       "status": "resolved",
-      "smsStatus": "submitted",
-      "whatsappStatus": "submitted",
       "notifiedContactsCount": 2
     },
     {
@@ -153,8 +175,6 @@
       "address": "Current GPS Location",
       "trackingToken": "p1omkk03btomepck8laxm",
       "status": "resolved",
-      "smsStatus": "submitted",
-      "whatsappStatus": "submitted",
       "notifiedContactsCount": 2
     }
   ],
@@ -198,8 +218,6 @@
     "phone": "+919876543299",
     "email": "ananya.sharma@example.com",
     "emergencyMessage": "I am in an emergency and need immediate assistance. Please track my live location.",
-    "soundAlerts": true,
-    "msg91AuthKey": "",
-    "msg91SenderId": "SHAKTI"
+    "soundAlerts": true
   }
 }

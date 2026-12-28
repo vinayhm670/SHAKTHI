@@ -9,11 +9,19 @@ import {
   MapPin,
   PhoneCall,
   Play,
-  X
+  X,
+  MessageSquare
 } from 'lucide-react';
 import { Contact, EmergencyIncident, SafeWalkSession } from '../types';
 import { playEmergencyAlarm, stopEmergencyAlarm, playClickSound } from '../utils/audio';
 import { WatchMode, getNextWatchMode, getRemainingSeconds, formatCountdown } from '../utils/safewalk';
+import { useEarlyLocation } from '../hooks/useEarlyLocation';
+import {
+  DEFAULT_SOS_PHONE,
+  MESSAGING_APP_INSTRUCTION,
+  buildSosSmsHref,
+  hasValidCoords
+} from '../utils/sms';
 
 interface SmartwatchProps {
   contacts: Contact[];
@@ -37,8 +45,8 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
   const [currentTime, setCurrentTime] = useState(new Date());
   const [watchMode, setWatchMode] = useState<WatchMode>('sos');
   const [loading, setLoading] = useState(false);
-  const [coords, setCoords] = useState<{ lat: number; lng: number }>({ lat: 12.9716, lng: 77.5946 });
-  const [gpsReady, setGpsReady] = useState(false);
+  const [sosTriggered, setSosTriggered] = useState(false);
+  const { location, gpsStatus, refreshLocation } = useEarlyLocation();
 
   // Watch Safe Walk creation state
   const [swDestination, setSwDestination] = useState('Home');
@@ -48,15 +56,6 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    if ('geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-          setGpsReady(true);
-        },
-        () => setGpsReady(false)
-      );
-    }
     return () => clearInterval(timer);
   }, []);
 
@@ -91,15 +90,19 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
   const triggerWatchSos = async () => {
     playClickSound();
     playEmergencyAlarm();
+    setSosTriggered(true);
+    setWatchMode('sos');
     setLoading(true);
+    refreshLocation();
 
     try {
       const res = await fetch('/api/sos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          latitude: coords.lat,
-          longitude: coords.lng,
+          latitude: location?.lat ?? null,
+          longitude: location?.lng ?? null,
+          accuracy: location?.accuracy ?? null,
           source: 'Smartwatch Interface SOS'
         })
       });
@@ -116,12 +119,14 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
   };
 
   const resolveIncident = async () => {
-    if (!activeIncident) return;
     playClickSound();
+    stopEmergencyAlarm();
+    const incidentId = activeIncident?.id;
+    setSosTriggered(false);
+    setActiveIncident(null);
+    if (!incidentId) return;
     try {
-      await fetch(`/api/sos/${activeIncident.id}/resolve`, { method: 'POST' });
-      stopEmergencyAlarm();
-      setActiveIncident(null);
+      await fetch(`/api/sos/${incidentId}/resolve`, { method: 'POST' });
       onRefreshData();
     } catch (e) {
       console.error(e);
@@ -140,8 +145,8 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
         body: JSON.stringify({
           destination: dest,
           durationMinutes: swDuration,
-          latitude: coords.lat,
-          longitude: coords.lng
+          latitude: location?.lat ?? 12.9716,
+          longitude: location?.lng ?? 77.5946
         })
       });
       if (res.ok) {
@@ -197,8 +202,24 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
     setWatchMode((prev) => (prev === 'safewalk' ? 'sos' : 'safewalk'));
   };
 
+  const isEmergencyActive = Boolean(activeIncident) || sosTriggered;
+  const effectiveLocation =
+    location ??
+    (activeIncident &&
+    activeIncident.latitude !== null &&
+    activeIncident.longitude !== null
+      ? {
+          lat: activeIncident.latitude,
+          lng: activeIncident.longitude,
+          accuracy: activeIncident.accuracy
+        }
+      : null);
+
+  const smsHref = buildSosSmsHref(effectiveLocation, DEFAULT_SOS_PHONE);
+  const locationReady = hasValidCoords(effectiveLocation);
+
   const verifiedCount = contacts.filter((c) => c.verified).length;
-  const hasRedAlert = Boolean(activeIncident) || isOverdue;
+  const hasRedAlert = isEmergencyActive || isOverdue;
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-5 sm:space-y-7 pb-24 md:pb-12">
@@ -221,10 +242,34 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#123B63] mt-1.5">Smartwatch SOS & Safe Walk</h1>
           <p className="text-xs sm:text-sm text-[#718096]">
-            Use the working watch crown & side buttons—or tap the watch tabs—to trigger SOS or run Safe Walk directly on the watch.
+            Tap SOS on the watch to prepare your emergency SMS link with your current GPS location.
           </p>
         </div>
       </div>
+
+      {/* Prominent SEND SOS SMS Card directly visible when SOS is triggered */}
+      {isEmergencyActive && (
+        <div className="max-w-lg mx-auto bg-gradient-to-br from-red-600 via-[#E53945] to-red-800 text-white rounded-3xl p-5 sm:p-6 shadow-[0_14px_34px_rgba(229,57,69,0.35)] border border-red-200/80 text-center space-y-3">
+          <p className="text-xs font-black uppercase tracking-wider text-yellow-200">
+            {MESSAGING_APP_INSTRUCTION}
+          </p>
+          <a
+            href={smsHref}
+            onClick={() => playClickSound()}
+            className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-black py-4 px-5 rounded-2xl text-lg sm:text-xl transition-all flex items-center justify-center space-x-2.5 shadow-[0_5px_0_#cbd5e1,0_10px_24px_rgba(0,0,0,0.28)] active:translate-y-0.5 border-2 border-emerald-300"
+          >
+            <MessageSquare className="w-6 h-6 text-emerald-600 shrink-0" />
+            <span>SEND SOS SMS</span>
+          </a>
+          <p className="text-xs text-red-100">
+            {locationReady
+              ? `GPS attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)} • To ${DEFAULT_SOS_PHONE}`
+              : gpsStatus === 'acquiring'
+              ? `Acquiring GPS location… • To ${DEFAULT_SOS_PHONE}`
+              : `Location unavailable (noted in message) • To ${DEFAULT_SOS_PHONE}`}
+          </p>
+        </div>
+      )}
 
       {/* Smartwatch Simulator Frame (Sized cleanly for mobile 390px and desktop) */}
       <div className="flex flex-col items-center py-2 sm:py-4 space-y-5">
@@ -320,33 +365,45 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
 
               {/* WATCH MODE 1: SOS */}
               {watchMode === 'sos' && (
-                activeIncident ? (
-                  <div className="space-y-1.5 sm:space-y-2 my-auto">
-                    <div className="w-10 h-10 sm:w-11 sm:h-11 bg-[#E53945]/30 rounded-full flex items-center justify-center mx-auto text-[#E53945] border border-red-500">
-                      <ShieldAlert className="w-5 h-5 animate-pulse" />
+                isEmergencyActive ? (
+                  <div className="space-y-1.5 my-auto px-2">
+                    <div className="w-9 h-9 sm:w-10 sm:h-10 bg-[#E53945]/30 rounded-full flex items-center justify-center mx-auto text-[#E53945] border border-red-500">
+                      <ShieldAlert className="w-4 h-4 sm:w-5 sm:h-5 animate-pulse" />
                     </div>
-                    <p className="text-[11px] sm:text-xs font-black text-[#ff6b6b] uppercase tracking-wider">
-                      SOS BROADCASTING
+                    <p className="text-[10px] sm:text-[11px] font-black text-yellow-300 leading-tight">
+                      {MESSAGING_APP_INSTRUCTION}
                     </p>
                     <div className="flex flex-col items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playClickSound();
-                          onOpenLiveMap(activeIncident.trackingToken);
-                        }}
-                        className="inline-flex items-center space-x-1 bg-[#1769AA] hover:bg-[#123B63] text-white text-[11px] font-bold px-3 py-1.5 rounded-xl shadow-md"
+                      <a
+                        href={smsHref}
+                        onClick={() => playClickSound()}
+                        className="inline-flex items-center space-x-1 bg-white hover:bg-emerald-50 text-[#123B63] text-[11px] font-black px-3.5 py-1.5 rounded-xl shadow-md"
                       >
-                        <span>Live Map</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={resolveIncident}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-4 py-1.5 rounded-xl shadow-md"
-                      >
-                        I AM SAFE
-                      </button>
+                        <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>SEND SOS SMS</span>
+                      </a>
+                      <div className="flex items-center gap-1.5">
+                        {activeIncident && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playClickSound();
+                              onOpenLiveMap(activeIncident.trackingToken);
+                            }}
+                            className="inline-flex items-center space-x-1 bg-[#1769AA] hover:bg-[#123B63] text-white text-[10px] font-bold px-2.5 py-1 rounded-xl shadow-md"
+                          >
+                            <span>Map</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={resolveIncident}
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold px-2.5 py-1 rounded-xl shadow-md"
+                        >
+                          I AM SAFE
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ) : (
@@ -380,7 +437,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
                       >
                         <span className="text-xl sm:text-2xl font-black drop-shadow">SOS</span>
                         <span className="text-[8px] sm:text-[9px] font-extrabold opacity-95 uppercase tracking-wider mt-0.5">
-                          {loading ? 'SENDING' : 'TOUCH INSTANT'}
+                          {loading ? 'READYING' : 'TOUCH INSTANT'}
                         </span>
                       </button>
                     </div>
@@ -514,7 +571,11 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
                     <p className="flex items-center justify-center space-x-1 font-semibold">
                       <MapPin className="w-3 h-3 text-[#63b3ed]" />
                       <span>
-                        {gpsReady ? 'GPS Live' : 'GPS Ready'}: {coords.lat.toFixed(3)}, {coords.lng.toFixed(3)}
+                        {locationReady
+                          ? `GPS Live: ${effectiveLocation.lat.toFixed(3)}, ${effectiveLocation.lng.toFixed(3)}`
+                          : gpsStatus === 'acquiring'
+                          ? 'GPS Acquiring…'
+                          : 'GPS Unavailable'}
                       </span>
                     </p>
                     <p className="text-[#a0aec0]">{verifiedCount} Verified Contacts Ready</p>
