@@ -3,19 +3,21 @@ import {
   ShieldAlert,
   MapPin,
   CheckCircle,
+  AlertTriangle,
   PhoneCall,
   ArrowRight,
   Navigation,
-  MessageSquare
+  MessageSquare,
+  Plus
 } from 'lucide-react';
 import { Contact, EmergencyIncident, UserProfile } from '../types';
 import { playEmergencyAlarm, stopEmergencyAlarm, playClickSound } from '../utils/audio';
 import { SafetyMap } from './SafetyMap';
 import { useEarlyLocation } from '../hooks/useEarlyLocation';
 import {
-  DEFAULT_SOS_PHONE,
   MESSAGING_APP_INSTRUCTION,
-  buildSosSmsHref,
+  GROUP_MMS_NOTE,
+  buildMultiRecipientSmsHref,
   hasValidCoords
 } from '../utils/sms';
 
@@ -26,6 +28,7 @@ interface DashboardProps {
   setActiveIncident: (incident: EmergencyIncident | null) => void;
   onRefreshData: () => void;
   onOpenLiveMap: (token: string) => void;
+  onNavigateTab?: (tab: 'home' | 'safewalk' | 'smartwatch' | 'settings') => void;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -34,7 +37,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   activeIncident,
   setActiveIncident,
   onRefreshData,
-  onOpenLiveMap
+  onOpenLiveMap,
+  onNavigateTab
 }) => {
   const { location, gpsStatus, refreshLocation } = useEarlyLocation();
   const [trackingLink, setTrackingLink] = useState<string>('');
@@ -121,10 +125,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
         }
       : null);
 
-  const smsHref = buildSosSmsHref(effectiveLocation, DEFAULT_SOS_PHONE);
+  const smsHref = buildMultiRecipientSmsHref(contacts, effectiveLocation);
   const locationReady = hasValidCoords(effectiveLocation);
 
-  const verifiedContactsCount = contacts.filter((c) => c.verified).length;
+  const verifiedContactsCount = contacts.length;
   const resolvedTrackingUrl = activeIncident
     ? trackingLink || `${window.location.origin}/track/${activeIncident.trackingToken}`
     : '';
@@ -134,7 +138,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6 pb-24 md:pb-12 transition-all duration-300">
-      {/* DIRECTLY SEE 3D SOS ON TOP (FITS MOBILE & DESKTOP ABOVE THE FOLD) */}
+      {/* DIRECTLY SEE 3D SOS ON TOP */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         <div
           className={`lg:col-span-12 rounded-3xl p-5 sm:p-10 border flex flex-col items-center justify-center text-center relative overflow-hidden transition-all duration-500 ${
@@ -156,7 +160,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           />
 
           {isEmergencyActive ? (
-            /* Active Emergency State Panel with large SEND SOS SMS link */
+            /* Active Emergency State Panel with ONE large SEND SOS SMS button addressed to ALL contacts */
             <div className="z-10 w-full space-y-4 sm:space-y-5 text-white py-1 sm:py-2">
               <div className="w-16 h-16 sm:w-20 sm:h-20 bg-white/20 rounded-2xl flex items-center justify-center mx-auto text-white shadow-[0_10px_24px_rgba(0,0,0,0.25),inset_0_2px_4px_rgba(255,255,255,0.5)] border border-white/50">
                 <ShieldAlert className="w-9 h-9 sm:w-11 sm:h-11 animate-pulse" />
@@ -171,27 +175,41 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </h2>
                 <p className="text-xs sm:text-sm text-red-100 mt-1.5 max-w-lg mx-auto">
                   {locationReady
-                    ? `GPS location attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)}`
+                    ? `GPS attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)}`
                     : gpsStatus === 'acquiring'
                     ? 'Acquiring GPS location… You can tap below now or wait a second.'
-                    : 'Location is unavailable — your SMS message notes this.'}
+                    : 'Location unavailable — your SMS message notes this.'}
                 </p>
               </div>
 
-              {/* Large Primary SEND SOS SMS Link */}
-              <div className="max-w-xl mx-auto space-y-2.5">
-                <a
-                  href={smsHref}
-                  onClick={() => playClickSound()}
-                  className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-black py-4 sm:py-5 px-6 rounded-2xl text-lg sm:text-2xl transition-all flex items-center justify-center space-x-3 shadow-[0_6px_0_#cbd5e1,0_14px_30px_rgba(0,0,0,0.3)] active:translate-y-1 border-2 border-emerald-300"
-                >
-                  <MessageSquare className="w-6 h-6 sm:w-7 sm:h-7 text-emerald-600 shrink-0" />
-                  <span>SEND SOS SMS</span>
-                </a>
-                <p className="text-xs sm:text-sm font-bold text-yellow-200">
-                  {MESSAGING_APP_INSTRUCTION} ({DEFAULT_SOS_PHONE})
-                </p>
-              </div>
+              {contacts.length === 0 ? (
+                <div className="bg-amber-500/90 text-white p-4 rounded-2xl max-w-md mx-auto space-y-2">
+                  <p className="text-xs font-bold">No trusted contacts added! Please add at least one contact.</p>
+                  {onNavigateTab && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('settings')}
+                      className="bg-white text-amber-900 px-4 py-2 rounded-xl text-xs font-bold"
+                    >
+                      Add Contact in Settings
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="max-w-xl mx-auto space-y-2">
+                  <a
+                    href={smsHref}
+                    onClick={() => playClickSound()}
+                    className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-black py-4 sm:py-5 px-6 rounded-2xl text-lg sm:text-2xl transition-all flex items-center justify-center space-x-3 shadow-[0_6px_0_#cbd5e1,0_14px_30px_rgba(0,0,0,0.3)] active:translate-y-1 border-2 border-emerald-300"
+                  >
+                    <MessageSquare className="w-6 h-6 sm:w-7 sm:h-7 text-emerald-600 shrink-0" />
+                    <span>SEND SOS SMS</span>
+                  </a>
+                  <p className="text-xs font-bold text-yellow-200">
+                    {GROUP_MMS_NOTE}
+                  </p>
+                </div>
+              )}
 
               {/* Shared Live Map Link + Clickable Direction Arrow */}
               {activeIncident && (
@@ -264,7 +282,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   Emergency SOS Panic Button
                 </h1>
                 <p className="text-xs sm:text-sm text-[#718096] max-w-md mx-auto">
-                  Tap the red SOS button to prepare your emergency SMS with your live GPS location.
+                  Tap the red SOS button to prepare your emergency SMS addressed to all saved contacts.
                 </p>
               </div>
 
@@ -301,20 +319,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
               <div className="bg-red-50 border border-red-200 p-2.5 sm:p-3 rounded-xl max-w-md mx-auto flex items-center justify-center space-x-2 text-xs font-bold text-[#E53945]">
                 <MessageSquare className="w-4 h-4 shrink-0" />
-                <span>Opens your messaging app with emergency SMS to {DEFAULT_SOS_PHONE}.</span>
+                <span>Prepares SMS addressed to {contacts.length} saved contact(s).</span>
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Secondary Status & Info Section (Below SOS) */}
+      {/* Secondary Status & Info Section */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         <div className="lg:col-span-12 bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-[#DCE7F2] flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4">
           <div>
             <h3 className="text-base sm:text-lg font-bold text-[#123B63]">Hello, {userProfile.name}</h3>
             <p className="text-xs text-[#718096]">
-              Your safety network is ready. {verifiedContactsCount} verified trusted contact(s) saved.
+              Your safety network is ready. {contacts.length} trusted contact(s) saved.
             </p>
           </div>
 
@@ -347,8 +365,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 {locationReady
                   ? `${effectiveLocation.lat.toFixed(4)}° N, ${effectiveLocation.lng.toFixed(4)}° E`
                   : gpsStatus === 'acquiring'
-                  ? 'Finding your location…'
-                  : 'Enable location for map coordinates'}
+                  ? 'Finding location…'
+                  : 'Enable location for coordinates'}
               </p>
             </div>
           </div>
@@ -395,33 +413,43 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <div className="flex justify-between items-center">
             <h3 className="font-bold text-[#123B63]">Added Trusted Contacts</h3>
             <span className="text-xs font-bold text-[#1769AA]">
-              {verifiedContactsCount} Verified
+              {contacts.length} Saved
             </span>
           </div>
 
           <div className="space-y-2.5">
-            {contacts.slice(0, 3).map((contact) => (
-              <div
-                key={contact.id}
-                className="flex items-center justify-between gap-2 p-3 bg-[#F5F9FF] rounded-xl border border-[#DCE7F2]"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-[#123B63] truncate">{contact.name}</p>
-                  <p className="text-xs text-[#718096] truncate">
-                    {contact.relationship} • {contact.phone}
-                  </p>
-                </div>
-                {contact.verified ? (
-                  <span className="flex items-center text-[11px] sm:text-xs font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 shrink-0">
-                    <CheckCircle className="w-3.5 h-3.5 mr-1" /> Ready
-                  </span>
-                ) : (
-                  <span className="text-[11px] sm:text-xs font-semibold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200 shrink-0">
-                    Unverified
-                  </span>
+            {contacts.length === 0 ? (
+              <div className="p-4 text-center bg-[#F5F9FF] rounded-xl border border-dashed border-[#DCE7F2]">
+                <p className="text-xs font-bold text-[#123B63]">No trusted contacts added.</p>
+                {onNavigateTab && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('settings')}
+                    className="mt-2 inline-flex items-center space-x-1 bg-[#1769AA] text-white px-3 py-1.5 rounded-xl text-xs font-bold"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Contact in Settings</span>
+                  </button>
                 )}
               </div>
-            ))}
+            ) : (
+              contacts.slice(0, 3).map((contact) => (
+                <div
+                  key={contact.id}
+                  className="flex items-center justify-between gap-2 p-3 bg-[#F5F9FF] rounded-xl border border-[#DCE7F2]"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#123B63] truncate">{contact.name}</p>
+                    <p className="text-xs text-[#718096] truncate">
+                      {contact.relationship} • {contact.phone}
+                    </p>
+                  </div>
+                  <span className="flex items-center text-[11px] sm:text-xs font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 shrink-0">
+                    <CheckCircle className="w-3.5 h-3.5 mr-1" /> Saved
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>

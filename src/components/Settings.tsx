@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { CheckCircle, Trash2, Plus, Bell, MessageSquare } from 'lucide-react';
+import { CheckCircle, Trash2, Plus, Bell, MessageSquare, Edit2, AlertCircle } from 'lucide-react';
 import { Contact, UserProfile } from '../types';
 import { playClickSound } from '../utils/audio';
-import { DEFAULT_SOS_PHONE, MESSAGING_APP_INSTRUCTION } from '../utils/sms';
+import { DEFAULT_SOS_PHONE, MESSAGING_APP_INSTRUCTION, normalizeIndianPhone } from '../utils/sms';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsProps {
@@ -10,13 +10,15 @@ interface SettingsProps {
   setUserProfile: React.Dispatch<React.SetStateAction<UserProfile>>;
   contacts: Contact[];
   onRefreshContacts: () => void;
+  onNavigateTab?: (tab: 'home' | 'safewalk' | 'smartwatch' | 'settings') => void;
 }
 
 export const Settings: React.FC<SettingsProps> = ({
   userProfile,
   setUserProfile,
   contacts,
-  onRefreshContacts
+  onRefreshContacts,
+  onNavigateTab
 }) => {
   const [profileForm, setProfileForm] = useState(userProfile);
   const [profileSaved, setProfileSaved] = useState(false);
@@ -26,13 +28,14 @@ export const Settings: React.FC<SettingsProps> = ({
   const [newContactPhone, setNewContactPhone] = useState('');
   const [newContactRelationship, setNewContactRelationship] = useState('Family');
   const [showAddContact, setShowAddContact] = useState(false);
+  const [contactError, setContactError] = useState('');
 
-  // OTP verification modal state
-  const [verifyingContactId, setVerifyingContactId] = useState<string | null>(null);
-  const [otpCode, setOtpCode] = useState('');
-  const [otpMessage, setOtpMessage] = useState('');
-  const [otpError, setOtpError] = useState('');
-  const [devOtpHint, setDevOtpHint] = useState('');
+  // Edit Contact state
+  const [editingContactId, setEditingContactId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editRelationship, setEditRelationship] = useState('Family');
+
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -59,23 +62,76 @@ export const Settings: React.FC<SettingsProps> = ({
 
   const handleAddContact = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newContactName || !newContactPhone) return;
-    playClickSound();
+    setContactError('');
+    const normalized = normalizeIndianPhone(newContactPhone);
+    if (!normalized) {
+      setContactError('Please enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    if (contacts.some((c) => normalizeIndianPhone(c.phone) === normalized)) {
+      setContactError('This mobile number is already added as a trusted contact.');
+      return;
+    }
 
+    playClickSound();
     try {
       const res = await fetch('/api/contacts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: newContactName,
-          phone: newContactPhone,
-          relationship: newContactRelationship
+          phone: normalized,
+          relationship: newContactRelationship,
+          verified: true
         })
       });
       if (res.ok) {
         setNewContactName('');
         setNewContactPhone('');
         setShowAddContact(false);
+        onRefreshContacts();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleStartEdit = (contact: Contact) => {
+    playClickSound();
+    setEditingContactId(contact.id);
+    setEditName(contact.name);
+    setEditPhone(contact.phone);
+    setEditRelationship(contact.relationship);
+    setContactError('');
+  };
+
+  const handleUpdateContact = async (e: React.FormEvent, id: string) => {
+    e.preventDefault();
+    setContactError('');
+    const normalized = normalizeIndianPhone(editPhone);
+    if (!normalized) {
+      setContactError('Please enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    if (contacts.some((c) => c.id !== id && normalizeIndianPhone(c.phone) === normalized)) {
+      setContactError('This mobile number is already used by another contact.');
+      return;
+    }
+
+    playClickSound();
+    try {
+      const res = await fetch(`/api/contacts/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: editName,
+          phone: normalized,
+          relationship: editRelationship,
+          verified: true
+        })
+      });
+      if (res.ok) {
+        setEditingContactId(null);
         onRefreshContacts();
       }
     } catch (e) {
@@ -94,49 +150,6 @@ export const Settings: React.FC<SettingsProps> = ({
     }
   };
 
-  const handleSendOtp = async (contactId: string) => {
-    playClickSound();
-    setOtpError('');
-    try {
-      const res = await fetch(`/api/contacts/${contactId}/send-otp`, { method: 'POST' });
-      const data = await res.json();
-      if (data.success) {
-        setVerifyingContactId(contactId);
-        setOtpMessage(data.message || 'Verification code generated.');
-        if (data.devCode) {
-          setDevOtpHint(`Verification Code: ${data.devCode}`);
-        }
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleVerifyOtp = async (contactId: string) => {
-    playClickSound();
-    setOtpError('');
-    try {
-      const res = await fetch(`/api/contacts/${contactId}/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: otpCode })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setVerifyingContactId(null);
-        setOtpCode('');
-        setDevOtpHint('');
-        setOtpError('');
-        onRefreshContacts();
-      } else {
-        setOtpError(data.error || 'Invalid verification code');
-      }
-    } catch (e) {
-      console.error(e);
-      setOtpError('Failed to verify code. Please try again.');
-    }
-  };
-
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 pb-24 md:pb-12">
       {/* Header */}
@@ -149,12 +162,35 @@ export const Settings: React.FC<SettingsProps> = ({
           </div>
           <h1 className="text-2xl font-bold text-[#123B63] mt-1">Platform Settings</h1>
           <p className="text-sm text-[#718096]">
-            Manage your profile, trusted contacts, verification, and emergency notification integrations.
+            Manage your profile, trusted contacts, and emergency messaging configuration.
           </p>
         </div>
       </div>
 
       <PWAInstallButton variant="card" />
+
+      {contacts.length === 0 && (
+        <div className="bg-amber-50 border-2 border-amber-300 p-4 sm:p-5 rounded-2xl flex items-start space-x-3 text-amber-900 shadow-sm">
+          <AlertCircle className="w-6 h-6 text-amber-600 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <h3 className="font-bold text-sm">No Trusted Contacts Added</h3>
+            <p className="text-xs text-amber-800">
+              You must add at least one trusted contact to address your emergency SOS SMS messages correctly.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                playClickSound();
+                setShowAddContact(true);
+              }}
+              className="mt-2 inline-flex items-center space-x-1.5 bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Contact Now</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left: Trusted Contacts Management */}
@@ -163,7 +199,7 @@ export const Settings: React.FC<SettingsProps> = ({
             <div className="flex justify-between items-center">
               <div>
                 <h2 className="text-xl font-bold text-[#123B63]">Trusted Contacts</h2>
-                <p className="text-xs text-[#718096]">Manage your verified emergency contacts for quick reference.</p>
+                <p className="text-xs text-[#718096]">Add, edit, and manage emergency contacts for SOS SMS.</p>
               </div>
               <button
                 onClick={() => { playClickSound(); setShowAddContact(!showAddContact); }}
@@ -173,6 +209,12 @@ export const Settings: React.FC<SettingsProps> = ({
                 <span>Add Contact</span>
               </button>
             </div>
+
+            {contactError && (
+              <p className="text-xs font-bold text-[#E53945] bg-red-50 p-3 rounded-xl border border-red-200">
+                {contactError}
+              </p>
+            )}
 
             {/* Add Contact Form Drawer */}
             {showAddContact && (
@@ -191,13 +233,13 @@ export const Settings: React.FC<SettingsProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-[#718096]">Mobile Number (with country code)</label>
+                    <label className="text-xs font-semibold text-[#718096]">Mobile Number (10 digits)</label>
                     <input
                       type="tel"
                       required
                       value={newContactPhone}
                       onChange={(e) => setNewContactPhone(e.target.value)}
-                      placeholder="+91 98765 43210"
+                      placeholder="9876543210"
                       className="w-full mt-1 px-3 py-2.5 rounded-xl border border-[#DCE7F2] text-sm bg-white"
                     />
                   </div>
@@ -230,7 +272,7 @@ export const Settings: React.FC<SettingsProps> = ({
                     type="submit"
                     className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[#1769AA] hover:bg-[#123B63]"
                   >
-                    Save & Send Verification
+                    Save Contact (+91)
                   </button>
                 </div>
               </form>
@@ -238,134 +280,146 @@ export const Settings: React.FC<SettingsProps> = ({
 
             {/* Contacts List */}
             <div className="space-y-3">
-              {contacts.map((contact) => (
-                <div key={contact.id} className="p-4 bg-[#F5F9FF] rounded-2xl border border-[#DCE7F2] flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <span className="font-bold text-[#123B63]">{contact.name}</span>
-                      <span className="text-xs bg-[#EAF4FF] text-[#1769AA] px-2 py-0.5 rounded-full font-semibold">
-                        {contact.relationship}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#718096] mt-0.5">{contact.phone}</p>
-                  </div>
-
-                  <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
-                    {contact.verified ? (
-                      <span className="flex items-center text-xs font-semibold text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
-                        <CheckCircle className="w-3.5 h-3.5 mr-1" /> Verified
-                      </span>
+              {contacts.length === 0 ? (
+                <div className="p-6 text-center bg-[#F5F9FF] rounded-2xl border border-dashed border-[#DCE7F2]">
+                  <p className="text-sm font-bold text-[#123B63]">No contacts saved yet.</p>
+                  <p className="text-xs text-[#718096] mt-1">Add trusted contacts to include them in SOS SMS alerts.</p>
+                </div>
+              ) : (
+                contacts.map((contact) => (
+                  <div key={contact.id} className="p-4 bg-[#F5F9FF] rounded-2xl border border-[#DCE7F2]">
+                    {editingContactId === contact.id ? (
+                      /* Inline Edit Form */
+                      <form onSubmit={(e) => handleUpdateContact(e, contact.id)} className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <input
+                            type="text"
+                            required
+                            value={editName}
+                            onChange={(e) => setEditName(e.target.value)}
+                            className="px-3 py-2 rounded-xl border border-[#DCE7F2] text-xs bg-white"
+                            placeholder="Name"
+                          />
+                          <input
+                            type="tel"
+                            required
+                            value={editPhone}
+                            onChange={(e) => setEditPhone(e.target.value)}
+                            className="px-3 py-2 rounded-xl border border-[#DCE7F2] text-xs bg-white"
+                            placeholder="10-digit mobile"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <select
+                            value={editRelationship}
+                            onChange={(e) => setEditRelationship(e.target.value)}
+                            className="px-3 py-2 rounded-xl border border-[#DCE7F2] text-xs bg-white"
+                          >
+                            <option value="Father">Father</option>
+                            <option value="Mother">Mother</option>
+                            <option value="Sister">Sister</option>
+                            <option value="Brother">Brother</option>
+                            <option value="Spouse">Spouse / Partner</option>
+                            <option value="Friend">Friend</option>
+                            <option value="Colleague">Colleague</option>
+                          </select>
+                          <div className="flex space-x-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingContactId(null)}
+                              className="px-3 py-1.5 bg-gray-200 text-[#123B63] rounded-xl text-xs font-semibold"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              className="px-3 py-1.5 bg-[#1769AA] text-white rounded-xl text-xs font-bold"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </div>
+                      </form>
                     ) : (
-                      <button
-                        onClick={() => handleSendOtp(contact.id)}
-                        className="bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 rounded-xl text-xs font-bold transition-colors"
-                      >
-                        Verify via OTP
-                      </button>
-                    )}
+                      /* Display Row */
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                        <div>
+                          <div className="flex items-center space-x-2">
+                            <span className="font-bold text-[#123B63]">{contact.name}</span>
+                            <span className="text-xs bg-[#EAF4FF] text-[#1769AA] px-2 py-0.5 rounded-full font-semibold">
+                              {contact.relationship}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#718096] mt-0.5">{contact.phone}</p>
+                        </div>
 
-                    {confirmDeleteId === contact.id ? (
-                      <div className="flex items-center space-x-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteContact(contact.id)}
-                          className="bg-[#E53945] hover:bg-[#c62828] text-white px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors"
-                        >
-                          Confirm
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="bg-gray-200 hover:bg-gray-300 text-[#123B63] px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors"
-                        >
-                          Cancel
-                        </button>
+                        <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleStartEdit(contact)}
+                            className="p-2 text-[#718096] hover:text-[#1769AA] hover:bg-blue-50 rounded-xl transition-colors"
+                            aria-label={`Edit ${contact.name}`}
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+
+                          {confirmDeleteId === contact.id ? (
+                            <div className="flex items-center space-x-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteContact(contact.id)}
+                                className="bg-[#E53945] hover:bg-[#c62828] text-white px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="bg-gray-200 hover:bg-gray-300 text-[#123B63] px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={`Delete ${contact.name}`}
+                              onClick={() => {
+                                playClickSound();
+                                setConfirmDeleteId(contact.id);
+                              }}
+                              className="p-2 text-[#718096] hover:text-[#E53945] hover:bg-red-50 rounded-xl transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        aria-label={`Delete ${contact.name}`}
-                        onClick={() => {
-                          playClickSound();
-                          setConfirmDeleteId(contact.id);
-                        }}
-                        className="p-2 text-[#718096] hover:text-[#E53945] hover:bg-red-50 rounded-xl transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
                     )}
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
-
-            {/* OTP Verification Modal */}
-            {verifyingContactId && (
-              <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-                <div className="bg-white rounded-3xl p-6 max-w-sm w-full space-y-4 shadow-xl border border-[#DCE7F2]">
-                  <h3 className="font-bold text-lg text-[#123B63]">Verify Trusted Contact</h3>
-                  <p className="text-xs text-[#718096]">{otpMessage}</p>
-                  {devOtpHint && (
-                    <div className="bg-[#EAF4FF] p-3 rounded-xl border border-[#1769AA]/30 text-xs text-[#1769AA] font-mono font-bold">
-                      {devOtpHint}
-                    </div>
-                  )}
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value)}
-                    placeholder="Enter 6-digit OTP"
-                    className="w-full px-4 py-3 rounded-xl border border-[#DCE7F2] text-center text-lg tracking-widest font-mono"
-                  />
-                  {otpError && (
-                    <p className="text-xs font-semibold text-[#E53945] text-center">{otpError}</p>
-                  )}
-                  <div className="flex space-x-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => setVerifyingContactId(null)}
-                      className="flex-1 bg-gray-100 text-[#718096] py-2.5 rounded-xl text-xs font-semibold"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      onClick={() => handleVerifyOtp(verifyingContactId)}
-                      className="flex-1 bg-[#1769AA] text-white py-2.5 rounded-xl text-xs font-bold hover:bg-[#123B63]"
-                    >
-                      Confirm OTP
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Emergency SMS Setup Card */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-md border border-[#DCE7F2] space-y-4">
             <h2 className="text-xl font-bold text-[#123B63]">Emergency SMS Setup</h2>
             <p className="text-xs text-[#718096]">
-              When you tap SOS on the Dashboard or Smartwatch, SHAKTI prepares an emergency SMS with your current GPS location in your phone's messaging app. {MESSAGING_APP_INSTRUCTION}.
+              When you tap SOS, SHAKTI prepares an emergency SMS addressed to all saved contacts. {MESSAGING_APP_INSTRUCTION}.
             </p>
 
             <div className="p-4 bg-[#F5F9FF] rounded-2xl border border-[#DCE7F2] flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-bold text-[#123B63]">Phone Messaging App</p>
-                <p className="text-[11px] text-[#718096]">Recipient: {DEFAULT_SOS_PHONE}</p>
+                <p className="text-[11px] text-[#718096]">
+                  {contacts.length > 0 ? `${contacts.length} contact(s) queued` : `Default: ${DEFAULT_SOS_PHONE}`}
+                </p>
               </div>
               <span className="text-xs bg-emerald-100 text-emerald-700 font-bold px-2.5 py-1 rounded-full shrink-0">
                 Ready
               </span>
             </div>
-
-            <a
-              href={`sms:${DEFAULT_SOS_PHONE}?body=${encodeURIComponent('SOS! I need help. My location is unavailable.')}`}
-              onClick={() => playClickSound()}
-              className="w-full bg-[#1769AA] hover:bg-[#123B63] text-white font-semibold py-2.5 px-4 rounded-xl text-xs transition-colors flex items-center justify-center space-x-1.5 shadow-sm"
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>Open Messaging App</span>
-            </a>
           </div>
         </div>
 

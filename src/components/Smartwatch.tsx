@@ -17,9 +17,9 @@ import { playEmergencyAlarm, stopEmergencyAlarm, playClickSound } from '../utils
 import { WatchMode, getNextWatchMode, getRemainingSeconds, formatCountdown } from '../utils/safewalk';
 import { useEarlyLocation } from '../hooks/useEarlyLocation';
 import {
-  DEFAULT_SOS_PHONE,
   MESSAGING_APP_INSTRUCTION,
-  buildSosSmsHref,
+  GROUP_MMS_NOTE,
+  buildMultiRecipientSmsHref,
   hasValidCoords
 } from '../utils/sms';
 
@@ -31,6 +31,7 @@ interface SmartwatchProps {
   setActiveSafeWalk: (session: SafeWalkSession | null) => void;
   onOpenLiveMap: (token: string) => void;
   onRefreshData: () => void;
+  onNavigateTab?: (tab: 'home' | 'safewalk' | 'smartwatch' | 'settings') => void;
 }
 
 export const Smartwatch: React.FC<SmartwatchProps> = ({
@@ -40,7 +41,8 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
   activeSafeWalk,
   setActiveSafeWalk,
   onOpenLiveMap,
-  onRefreshData
+  onRefreshData,
+  onNavigateTab
 }) => {
   const [currentTime, setCurrentTime] = useState(new Date());
   const [watchMode, setWatchMode] = useState<WatchMode>('sos');
@@ -215,10 +217,10 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
         }
       : null);
 
-  const smsHref = buildSosSmsHref(effectiveLocation, DEFAULT_SOS_PHONE);
+  const smsHref = buildMultiRecipientSmsHref(contacts, effectiveLocation);
   const locationReady = hasValidCoords(effectiveLocation);
 
-  const verifiedCount = contacts.filter((c) => c.verified).length;
+  const verifiedCount = contacts.length;
   const hasRedAlert = isEmergencyActive || isOverdue;
 
   return (
@@ -242,10 +244,25 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-[#123B63] mt-1.5">Smartwatch SOS & Safe Walk</h1>
           <p className="text-xs sm:text-sm text-[#718096]">
-            Tap SOS on the watch to prepare your emergency SMS link with your current GPS location.
+            Tap SOS on the watch to prepare your emergency SMS link addressed to all saved contacts.
           </p>
         </div>
       </div>
+
+      {contacts.length === 0 && (
+        <div className="bg-amber-50 border-2 border-amber-300 p-4 rounded-2xl flex items-center justify-between text-amber-900 shadow-sm max-w-md mx-auto">
+          <p className="text-xs font-bold">No trusted contacts added! Please add contacts in Settings.</p>
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('settings')}
+              className="bg-amber-600 text-white px-3 py-1.5 rounded-xl text-xs font-bold"
+            >
+              Settings
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Prominent SEND SOS SMS Card directly visible when SOS is triggered */}
       {isEmergencyActive && (
@@ -263,15 +280,18 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
           </a>
           <p className="text-xs text-red-100">
             {locationReady
-              ? `GPS attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)} • To ${DEFAULT_SOS_PHONE}`
+              ? `GPS attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)} • Addressed to ${contacts.length} contact(s)`
               : gpsStatus === 'acquiring'
-              ? `Acquiring GPS location… • To ${DEFAULT_SOS_PHONE}`
-              : `Location unavailable (noted in message) • To ${DEFAULT_SOS_PHONE}`}
+              ? `Acquiring GPS location… • Addressed to ${contacts.length} contact(s)`
+              : `Location unavailable • Addressed to ${contacts.length} contact(s)`}
+          </p>
+          <p className="text-[11px] font-bold text-yellow-100">
+            {GROUP_MMS_NOTE}
           </p>
         </div>
       )}
 
-      {/* Smartwatch Simulator Frame (Sized cleanly for mobile 390px and desktop) */}
+      {/* Smartwatch Simulator Frame */}
       <div className="flex flex-col items-center py-2 sm:py-4 space-y-5">
         <div className="relative px-3">
           <div
@@ -279,7 +299,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
               hasRedAlert ? 'ring-4 ring-[#E53945] shakti-red-lighting' : ''
             }`}
           >
-            {/* Working Metallic Crown Button (Right) — Cycles Watch Screens */}
+            {/* Working Metallic Crown Button (Right) */}
             <button
               type="button"
               onClick={handleCrownPress}
@@ -288,7 +308,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
               className="absolute -right-3.5 top-1/2 -translate-y-1/2 w-3.5 h-12 bg-gradient-to-r from-[#95a5a6] to-[#64748b] hover:from-[#cbd5e1] hover:to-[#94a3b8] active:translate-x-[-2px] rounded-r-md border border-[#cbd5e1]/60 shadow-md cursor-pointer transition-all"
             />
 
-            {/* Working Left Side Action Button — Quick Safe Walk Toggle */}
+            {/* Working Left Side Action Button */}
             <button
               type="button"
               onClick={handleSideButtonPress}
@@ -297,7 +317,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
               className="absolute -left-3.5 top-1/3 w-3 h-9 bg-gradient-to-l from-[#95a5a6] to-[#64748b] hover:from-[#cbd5e1] hover:to-[#94a3b8] active:translate-x-[2px] rounded-l-md border border-[#cbd5e1]/60 shadow-md cursor-pointer transition-all"
             />
 
-            {/* Watch Screen Display (Circular OLED style) */}
+            {/* Watch Screen Display */}
             <div
               className={`w-full h-full rounded-full bg-black border-4 flex flex-col items-center justify-between p-4 sm:p-6 text-center relative overflow-hidden shadow-inner transition-all duration-300 ${
                 hasRedAlert
@@ -578,7 +598,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
                           : 'GPS Unavailable'}
                       </span>
                     </p>
-                    <p className="text-[#a0aec0]">{verifiedCount} Verified Contacts Ready</p>
+                    <p className="text-[#a0aec0]">{verifiedCount} Contacts Saved</p>
                   </div>
                   <div className="flex justify-center gap-2 pt-0.5">
                     <button
@@ -610,7 +630,7 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
           </div>
         </div>
 
-        {/* Interactive Hardware Button Controls Legend (Also clickable on mobile) */}
+        {/* Interactive Hardware Button Controls Legend */}
         <div className="bg-white rounded-2xl p-4 shadow-xs border border-[#DCE7F2] max-w-md w-full grid grid-cols-2 gap-2.5">
           <button
             type="button"

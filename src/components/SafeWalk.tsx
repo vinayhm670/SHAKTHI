@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Navigation, MapPin, CheckCircle, AlertTriangle, ShieldCheck, Play } from 'lucide-react';
+import { Navigation, MapPin, CheckCircle, AlertTriangle, ShieldCheck, Play, MessageSquare, PhoneCall } from 'lucide-react';
 import { SafeWalkSession, Contact } from '../types';
 import { SafetyMap } from './SafetyMap';
 import { playClickSound, playEmergencyAlarm, stopEmergencyAlarm } from '../utils/audio';
 import { formatCountdown, getRemainingSeconds } from '../utils/safewalk';
+import { buildMultiRecipientSmsHref, SAFE_WALK_NOTE, MESSAGING_APP_INSTRUCTION } from '../utils/sms';
 import confetti from 'canvas-confetti';
 
 interface SafeWalkProps {
@@ -11,13 +12,15 @@ interface SafeWalkProps {
   activeSession: SafeWalkSession | null;
   setActiveSession: (session: SafeWalkSession | null) => void;
   onRefreshData?: () => void;
+  onNavigateTab?: (tab: 'home' | 'safewalk' | 'smartwatch' | 'settings') => void;
 }
 
 export const SafeWalk: React.FC<SafeWalkProps> = ({
   contacts,
   activeSession,
   setActiveSession,
-  onRefreshData
+  onRefreshData,
+  onNavigateTab
 }) => {
   const [destination, setDestination] = useState('');
   const [durationMinutes, setDurationMinutes] = useState(30);
@@ -35,14 +38,15 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
     }
   }, [activeSession]);
 
-  // Get current GPS
+  // Get current GPS using watchPosition
   useEffect(() => {
     if ('geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
+      const watchId = navigator.geolocation.watchPosition(
         (pos) => setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
         (err) => console.warn(err),
-        { enableHighAccuracy: true }
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
       );
+      return () => navigator.geolocation.clearWatch(watchId);
     }
   }, []);
 
@@ -131,6 +135,7 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
   };
 
   const verifiedContactsCount = contacts.filter((c) => c.verified).length;
+  const smsHref = buildMultiRecipientSmsHref(contacts, coords);
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 sm:space-y-8 pb-24 md:pb-12">
@@ -142,10 +147,25 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
           </span>
           <h1 className="text-xl sm:text-2xl font-bold text-[#123B63] mt-1.5">Journey Safety & Countdown</h1>
           <p className="text-xs sm:text-sm text-[#718096]">
-            Set your expected destination and arrival time. If overdue, trusted contacts are automatically alerted.
+            Set your expected destination and arrival time. If overdue, alert your contacts via SMS.
           </p>
         </div>
       </div>
+
+      {contacts.length === 0 && (
+        <div className="bg-amber-50 border-2 border-amber-300 p-4 rounded-2xl flex items-center justify-between text-amber-900 shadow-sm">
+          <p className="text-xs font-bold">No trusted contacts added yet. Please add contacts in Settings.</p>
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('settings')}
+              className="bg-amber-600 text-white px-3 py-1.5 rounded-xl text-xs font-bold"
+            >
+              Go to Settings
+            </button>
+          )}
+        </div>
+      )}
 
       {activeSession ? (
         /* Active Journey View */
@@ -271,8 +291,7 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
                   <span>Automatic Escalation Guard</span>
                 </div>
                 <p className="text-xs text-[#718096]">
-                  If you do not confirm arrival before the timer ends, SHAKTI will automatically notify your{' '}
-                  {verifiedContactsCount} verified trusted contacts with your live location.
+                  If timer expires, {MESSAGING_APP_INSTRUCTION}.
                 </p>
               </div>
 
@@ -308,22 +327,35 @@ export const SafeWalk: React.FC<SafeWalkProps> = ({
                 Safe Walk Overdue Alert!
               </span>
               <h2 className="text-xl sm:text-2xl font-bold text-[#123B63] mt-2">Journey Overdue</h2>
-              <p className="text-xs sm:text-sm text-[#718096] mt-1">
-                You did not confirm arrival before the expected time. Trusted contacts have been alerted with your location.
+              <p className="text-xs sm:text-sm text-[#718096] mt-1.5">
+                {SAFE_WALK_NOTE}
               </p>
             </div>
-            <div className="flex space-x-3">
+
+            <div className="space-y-3">
+              <a
+                href={smsHref}
+                onClick={() => playClickSound()}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-black py-4 px-4 rounded-2xl text-base shadow-lg transition-all flex items-center justify-center space-x-2"
+              >
+                <MessageSquare className="w-5 h-5 text-white shrink-0" />
+                <span>SEND SOS SMS</span>
+              </a>
+            </div>
+
+            <div className="flex space-x-3 pt-2">
               <button
                 type="button"
                 onClick={completeSafeWalk}
-                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md text-sm"
+                className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md text-xs"
               >
                 I AM SAFE
               </button>
               <a
                 href="tel:112"
-                className="flex-1 bg-[#E53945] hover:bg-[#d32f2f] text-white font-bold py-3 rounded-xl shadow-md text-sm flex items-center justify-center space-x-1"
+                className="flex-1 bg-[#E53945] hover:bg-[#d32f2f] text-white font-bold py-3 rounded-xl shadow-md text-xs flex items-center justify-center space-x-1"
               >
+                <PhoneCall className="w-4 h-4 animate-pulse" />
                 <span>CALL 112</span>
               </a>
             </div>
