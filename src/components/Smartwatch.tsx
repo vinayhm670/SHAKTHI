@@ -286,32 +286,25 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
               {MESSAGING_APP_INSTRUCTION}
             </p>
             <p className="text-xs font-bold text-yellow-100 bg-black/20 px-3 py-1.5 rounded-xl border border-white/20">
-              Tap below to send real emergency SMS to each contact individually:
+              Sending to {contacts.length} {contacts.length === 1 ? 'contact' : 'contacts'}: {contacts.map(c => `${c.name} (${c.phone})`).join(', ')}
             </p>
-            <div className="space-y-2">
-              {contacts.map((contact) => (
-                <a
-                  key={contact.id}
-                  href={buildSingleSmsHref(contact.phone, effectiveLocation)}
-                  onClick={() => playClickSound()}
-                  className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-bold py-3 px-4 rounded-2xl text-sm transition-all flex items-center justify-between shadow-md border-2 border-emerald-300"
-                >
-                  <div className="text-left">
-                    <p className="font-black text-[#123B63]">{contact.name} ({contact.relationship})</p>
-                    <p className="text-xs text-[#718096]">{contact.phone}</p>
-                  </div>
-                  <span className="bg-emerald-600 text-white px-3 py-1.5 rounded-xl text-xs font-black shrink-0">
-                    Send SMS
-                  </span>
-                </a>
-              ))}
-            </div>
+            <a
+              href={smsHref}
+              onClick={() => playClickSound()}
+              className="w-full bg-white hover:bg-emerald-50 text-[#123B63] font-black py-4 px-5 rounded-2xl text-lg sm:text-xl transition-all flex items-center justify-center space-x-2.5 shadow-[0_5px_0_#cbd5e1,0_10px_24px_rgba(0,0,0,0.28)] active:translate-y-0.5 border-2 border-emerald-300"
+            >
+              <MessageSquare className="w-6 h-6 text-emerald-600 shrink-0" />
+              <span>SEND SOS SMS</span>
+            </a>
             <p className="text-xs text-red-100">
               {locationReady
                 ? `GPS attached: ${effectiveLocation.lat.toFixed(5)}, ${effectiveLocation.lng.toFixed(5)}`
                 : gpsStatus === 'acquiring'
                 ? 'Acquiring GPS location…'
                 : 'Location unavailable'}
+            </p>
+            <p className="text-[11px] font-bold text-yellow-100">
+              {GROUP_MMS_NOTE}
             </p>
           </div>
         )

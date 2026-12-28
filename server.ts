@@ -63,9 +63,9 @@ let store: DataStore = {
   incidents: [],
   safeWalks: [],
   userProfile: {
-    name: 'Ananya Sharma',
-    phone: '+919876543299',
-    email: 'ananya.sharma@example.com',
+    name: '',
+    phone: '',
+    email: '',
     emergencyMessage: 'I am in an emergency and need immediate assistance. Please track my live location.',
     soundAlerts: true
   }

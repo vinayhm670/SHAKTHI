@@ -5,17 +5,19 @@ import { SafeWalk } from './components/SafeWalk';
 import { Smartwatch } from './components/Smartwatch';
 import { Settings } from './components/Settings';
 import { LiveTrackingView } from './components/LiveTrackingView';
+import { LoginView } from './components/LoginView';
 import { Contact, UserProfile, EmergencyIncident, SafeWalkSession } from './types';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<'home' | 'safewalk' | 'smartwatch' | 'settings'>('home');
   const [userProfile, setUserProfile] = useState<UserProfile>({
-    name: 'Ananya Sharma',
-    phone: '+919876543299',
-    email: 'ananya.sharma@example.com',
+    name: '',
+    phone: '',
+    email: '',
     emergencyMessage: 'I am in an emergency and need immediate assistance. Please track my live location.',
     soundAlerts: true
   });
+  const [isLoaded, setIsLoaded] = useState(false);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [activeIncident, setActiveIncident] = useState<EmergencyIncident | null>(null);
   const [activeSafeWalk, setActiveSafeWalk] = useState<SafeWalkSession | null>(null);
@@ -47,8 +49,12 @@ export default function App() {
       .then((res) => res.json())
       .then((data) => {
         if (data) setUserProfile(data);
+        setIsLoaded(true);
       })
-      .catch((e) => console.error(e));
+      .catch((e) => {
+        console.error(e);
+        setIsLoaded(true);
+      });
 
     fetch('/api/contacts')
       .then((res) => res.json())
@@ -88,6 +94,18 @@ export default function App() {
 
   if (trackingToken) {
     return <LiveTrackingView token={trackingToken} onBack={closeLiveMap} />;
+  }
+
+  // If profile name is not set, show Login / Onboarding View
+  if (isLoaded && !userProfile.name) {
+    return (
+      <LoginView
+        userProfile={userProfile}
+        onLoginSuccess={(profile) => {
+          setUserProfile(profile);
+        }}
+      />
+    );
   }
 
   const activeIncidentCount = activeIncident ? 1 : 0;
