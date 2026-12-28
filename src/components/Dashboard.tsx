@@ -95,6 +95,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
     } finally {
       setLoadingSos(false);
     }
+
+    const href = buildMultiRecipientSmsHref(contacts, location);
+    if (href) {
+      window.location.href = href;
+    }
   };
 
   const resolveIncident = async () => {

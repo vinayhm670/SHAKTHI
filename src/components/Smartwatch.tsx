@@ -119,6 +119,11 @@ export const Smartwatch: React.FC<SmartwatchProps> = ({
     } finally {
       setLoading(false);
     }
+
+    const href = buildMultiRecipientSmsHref(contacts, location);
+    if (href) {
+      window.location.href = href;
+    }
   };
 
   const resolveIncident = async () => {
